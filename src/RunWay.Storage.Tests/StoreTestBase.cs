@@ -57,7 +57,7 @@ public abstract class StoreTestBase<TFixture> : IAsyncLifetime
         await using var scope = ServiceProvider.CreateAsyncScope();
         var store = CreateStore(scope);
         var runnerId = await store.RegisterRunnerAsync(
-            name, jobTypes ?? ["TestJob"], DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None);
+            name, jobTypes ?? ["TestJob"], TimeSpan.FromMinutes(1), CancellationToken.None);
         return new RunnerInfo(runnerId, name);
     }
 

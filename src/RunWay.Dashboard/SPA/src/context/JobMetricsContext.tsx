@@ -42,7 +42,12 @@ export const JobMetricsProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     let mounted = true;
     const fetchMetrics = async () => {
-      const data = await api.fetchJobMetrics();
+      let data: JobCounts;
+      try {
+        data = await api.fetchJobMetrics();
+      } catch {
+        return;
+      }
       const now = Date.now();
       if (mounted) {
         setJobCounts(data);
@@ -76,6 +81,7 @@ export const JobMetricsProvider = ({ children }: { children: ReactNode }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useJobMetrics = () => {
   return useContext(JobMetricsContext);
 };

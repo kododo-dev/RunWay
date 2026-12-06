@@ -66,9 +66,7 @@ public abstract class ConcurrencyTestsBase<TFixture> : StoreTestBase<TFixture>
         var remaining = await Store.GetCountAsync(
             new JobsFilter { Statuses = [JobStatus.Scheduled, JobStatus.Running] }, CancellationToken.None);
 
-        // each job should be processed exactly once
         Assert.Equal(jobCount, succeeded);
-        // no job should remain unprocessed
         Assert.Equal(0, remaining);
     }
 
@@ -108,9 +106,7 @@ public abstract class ConcurrencyTestsBase<TFixture> : StoreTestBase<TFixture>
 
         var results = await Task.WhenAll(RaceAsync(runnerInfo1), RaceAsync(runnerInfo2));
 
-        // exactly one runner should win the race
         Assert.Equal(1, results.Count(r => r));
-        // the other runner should get ConcurrencyException
         Assert.Equal(1, results.Count(r => !r));
 
         var count = await Store.GetCountAsync(
@@ -167,7 +163,6 @@ public abstract class ConcurrencyTestsBase<TFixture> : StoreTestBase<TFixture>
         var succeeded = await Store.GetCountAsync(
             new JobsFilter { Statuses = [JobStatus.Succeeded] }, CancellationToken.None);
 
-        // the semaphore should prevent double-fetching of a job
         Assert.Equal(jobCount, succeeded);
     }
 
@@ -198,8 +193,8 @@ public abstract class ConcurrencyTestsBase<TFixture> : StoreTestBase<TFixture>
     [Fact]
     public async Task TwoRunners_DifferentJobTypes_EachProcessesOnlyItsOwnJobs()
     {
-        var runnerAId = await Store.RegisterRunnerAsync("runner-type-a", ["TypeA"], DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None);
-        var runnerBId = await Store.RegisterRunnerAsync("runner-type-b", ["TypeB"], DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None);
+        var runnerAId = await Store.RegisterRunnerAsync("runner-type-a", ["TypeA"], TimeSpan.FromMinutes(1), CancellationToken.None);
+        var runnerBId = await Store.RegisterRunnerAsync("runner-type-b", ["TypeB"], TimeSpan.FromMinutes(1), CancellationToken.None);
         var runnerA = new RunnerInfo(runnerAId, "runner-type-a");
         var runnerB = new RunnerInfo(runnerBId, "runner-type-b");
 
@@ -243,7 +238,6 @@ public abstract class ConcurrencyTestsBase<TFixture> : StoreTestBase<TFixture>
         var succeededCount = await Store.GetCountAsync(
             new JobsFilter { Statuses = [JobStatus.Succeeded] }, CancellationToken.None);
 
-        // each runner should process its 5 jobs
         Assert.Equal(10, succeededCount);
     }
 }

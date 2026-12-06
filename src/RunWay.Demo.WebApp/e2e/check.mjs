@@ -27,23 +27,23 @@ async function open(options = {}) {
 {
   const { context, page, errors } = await open();
   await page.goto(`${base}/scheduler/`);
-  record('dashboard opens in the shell', await visible(page.getByRole('heading', { name: 'Dashboard' })));
+  record('dashboard opens in the shell', await visible(page.getByRole('heading', { name: 'Overview' })));
   record('title from the Way', (await page.title()) === 'Scheduler', await page.title());
-  record('status tiles', await visible(page.getByText('PENDING')));
+  record('status tiles', await visible(page.locator('main').getByRole('link', { name: /^Pending/ })));
   const menu = page.getByTestId('way-menu');
-  record("dashboard's menu in the shell menu", await visible(menu.getByText('Recurrences')));
+  record("dashboard's menu in the shell menu", await visible(menu.getByText('Recurring jobs')));
 
   // The failing job reaches Failed after its retries; Pending, Running or Retrying hold it until then.
   await menu.getByText('Failed').click();
   record('jobs by status from the menu', await hashIs(page, '#/jobs/category/failed'), page.url());
-  const failedRow = page.locator('.MuiDataGrid-row').filter({ hasText: 'FailingJob' });
+  const failedRow = page.locator('main').getByRole('link').filter({ hasText: 'FailingJob' });
   const hasFailed = await visible(failedRow, 60000);
-  record('data grid with a failed job', hasFailed);
+  record('list with a failed job', hasFailed);
 
   if (hasFailed) {
     await failedRow.first().click();
-    record('job page from a grid row', (await visible(page.getByRole('heading', { name: /^Job #/ }))) && /#\/jobs\/[^/]+$/.test(new URL(page.url()).hash), page.url());
-    const requeue = page.getByRole('button', { name: 'Requeue' });
+    record('job page from a row', (await visible(page.getByText(/^Job #/))) && /#\/jobs\/[^/]+$/.test(new URL(page.url()).hash), page.url());
+    const requeue = page.getByRole('button', { name: 'Run again' });
     if (await visible(requeue, 5000)) {
       const [response] = await Promise.all([
         page.waitForResponse((r) => r.url().endsWith('/scheduler/api/RequeueJob')),
@@ -51,16 +51,17 @@ async function open(options = {}) {
       ]);
       record('requeue through the shell API client', response.ok(), `${response.status()}`);
     } else {
-      record('requeue through the shell API client', false, 'no Requeue button');
+      record('requeue through the shell API client', false, 'no button');
     }
   }
 
-  await menu.getByText('Recurrences').click();
+  await menu.getByText('Recurring jobs').click();
   record('menu from a nested page (paths from the Way root)', await hashIs(page, '#/recurrences'), page.url());
-  await visible(page.locator('.MuiDataGrid-row'));
-  await page.locator('.MuiDataGrid-row').first().click();
-  record('recurrence page', await visible(page.getByRole('heading', { name: /^Recurrence #/ })));
-  await menu.getByText('Runners').click();
+  const recurrence = page.locator('main').getByRole('link').first();
+  await visible(recurrence);
+  await recurrence.click();
+  record('recurrence page', await visible(page.getByRole('heading', { name: '5 minutes interval' })));
+  await menu.getByText('Servers').click();
   record('runners from the menu', await hashIs(page, '#/runners'), page.url());
 
   await page.goto(`${base}/scheduler/#/nope`);
@@ -69,12 +70,12 @@ async function open(options = {}) {
   await page.getByRole('button', { name: 'Language' }).click();
   await page.getByRole('menuitem', { name: 'Polski' }).click();
   record('shell language switch', await visible(page.getByRole('button', { name: 'Ciemny motyw' })));
-  record('dashboard in the shell language', await visible(page.getByRole('heading', { name: 'Pulpit' })));
+  record('dashboard in the shell language', await visible(page.getByRole('heading', { name: 'Przegląd' })));
   await page.getByRole('button', { name: 'Ciemny motyw' }).click();
-  const header = await page.locator('main header').first().evaluate((e) => getComputedStyle(e).backgroundColor);
-  record("dashboard's dark paper in its area", header === 'rgb(36, 36, 36)', header);
+  const tile = await page.locator('main a').first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  record("the shell's dark card", tile === 'rgb(31, 34, 39)', tile);
   const font = await page.locator('main h1').first().evaluate((e) => getComputedStyle(e).fontFamily);
-  record("dashboard's monospace theme in its area", /IBM Plex Mono/.test(font), font);
+  record("the shell's font", /^"?Inter/.test(font), font);
   record('no errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
@@ -84,7 +85,7 @@ async function open(options = {}) {
   await page.goto(`${base}/scheduler/#/jobs/category/pending`);
   await visible(page.getByRole('heading', { name: 'Pending jobs' }));
   await page.getByRole('button', { name: 'Open menu' }).click();
-  await page.getByTestId('way-menu').getByText('Runners').click();
+  await page.getByTestId('way-menu').getByText('Servers').click();
   const closed = await page.getByTestId('way-menu').waitFor({ state: 'hidden', timeout: 5000 }).then(() => true, () => false);
   record('phone: an item of the menu closes it', closed && (await hashIs(page, '#/runners')), page.url());
   await context.close();
@@ -92,6 +93,6 @@ async function open(options = {}) {
 
 await browser.close();
 const failed = results.filter((r) => !r.ok);
-for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail ? ` — ${r.detail}` : ''}`);
+for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail ? ` (${r.detail})` : ''}`);
 console.log(`\n${which} ${base}: ${results.length - failed.length}/${results.length} ok`);
 process.exit(failed.length ? 1 : 0);

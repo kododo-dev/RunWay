@@ -1,5 +1,5 @@
-﻿using Kododo.Reiho.AspNetCore.API;
+using Kododo.Reiho.AspNetCore.API;
 
 namespace Kododo.RunWay.Dashboard.API.Recurrences.GetRecurrences;
 
-internal sealed record GetRecurrences(int Page) : IRequest<PagedResult<RecurrenceDto>>;
+internal sealed record GetRecurrences(int Page, DateTimeOffset? DayStart = null) : IRequest<PagedResult<RecurrenceDto>>;

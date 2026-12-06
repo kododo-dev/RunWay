@@ -16,9 +16,13 @@ public class SystemJsonJobDataSerializer : IJobDataSerializer
 
     public JobData Serialize<T>(T data)
     {
-        var type = SerializeType(typeof(T));
-        var serialized = System.Text.Json.JsonSerializer.Serialize(data);
-        return new JobData(type, serialized);
+        // Always the type of the object itself, also when it is passed as a concrete base class: read back as the
+        // base class it would lose its own data. The runner runs it with the handler of its nearest base class or
+        // interface when its own type has none.
+        var type = data?.GetType() ?? typeof(T);
+
+        var serialized = System.Text.Json.JsonSerializer.Serialize(data, type);
+        return new JobData(SerializeType(type), serialized);
     }
 
     public object Deserialize(JobData jobData)

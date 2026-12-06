@@ -8,25 +8,39 @@ namespace Kododo.RunWay.Runner;
 
 internal abstract class BaseTask(IServiceProvider serviceProvider, ILogger logger)
 {
+    private static readonly TimeSpan ErrorDelay = TimeSpan.FromSeconds(5);
+
+    protected IServiceProvider ServiceProvider => serviceProvider;
+
     public async Task Run(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            await using var scope = serviceProvider.CreateAsyncScope();
-            var store = scope.ServiceProvider.GetRequiredService<IStore>();
-            
+            IStore? store = null;
+            // The scope too: a store that cannot be created now, e.g. while the database is down, must not end the
+            // loop for good.
             try
             {
+                await using var scope = serviceProvider.CreateAsyncScope();
+                store = scope.ServiceProvider.GetRequiredService<IStore>();
                 await ExecuteAsync(scope, store, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
             }
+            catch (Exception ex) when (store != null && store.IsConcurrencyException(ex))
+            {
+                logger.LogWarning(ex, "A job or recurrence was changed by another runner at the same time; this change was dropped.");
+            }
             catch (Exception ex)
             {
-                if (!store.IsConcurrencyException(ex))
+                logger.LogError(ex, "An error occurred while executing the job runner.");
+                try
                 {
-                    logger.LogError(ex, "An error occurred while executing the job runner.");
+                    await Task.Delay(ErrorDelay, stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
                 }
             }
         }
@@ -49,7 +63,7 @@ internal abstract class BaseTask(IServiceProvider serviceProvider, ILogger logge
         }
     }
     
-    private static async Task TriggerRecurrenceAsync(Recurrence recurrence, AsyncServiceScope scope, IStore store,
+    protected static async Task TriggerRecurrenceAsync(Recurrence recurrence, AsyncServiceScope scope, IStore store,
         CancellationToken stoppingToken)
     {
         var recurrenceCalculator = scope.ServiceProvider.GetRequiredService<IRecurrenceCalculator>();
@@ -65,5 +79,5 @@ internal abstract class BaseTask(IServiceProvider serviceProvider, ILogger logge
         await transaction.CommitAsync(stoppingToken);
     }
 
-    protected abstract Task ExecuteAsync(AsyncServiceScope scope, IStore store, CancellationToken stoppingToken);
+    protected internal abstract Task ExecuteAsync(AsyncServiceScope scope, IStore store, CancellationToken stoppingToken);
 }

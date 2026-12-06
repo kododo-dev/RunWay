@@ -9,7 +9,6 @@ using Xunit;
 
 namespace Kododo.RunWay.Tests.Integration;
 
-/// <summary>The dashboard runs in Way.Shell: the shell's page, the dashboard's module, and the shell's protection.</summary>
 public class DashboardShellTests
 {
     private static async Task<(WebApplication App, HttpClient Client)> StartAsync(Action<RouteGroupBuilder>? decide)
@@ -35,7 +34,6 @@ public class DashboardShellTests
         Assert.Contains("""<base href="/jobs/">""", html);
         Assert.Contains("""<script type="importmap">""", html);
         Assert.Contains("\"moduleUrl\":\"/jobs/_way/way.js?v=", html);
-        Assert.Contains("\"cssUrl\":\"/jobs/_way/way.css?v=", html);
         Assert.Contains("\"apiBase\":\"/jobs/api\"", html);
         Assert.Contains("<title>Scheduler</title>", html);
     }

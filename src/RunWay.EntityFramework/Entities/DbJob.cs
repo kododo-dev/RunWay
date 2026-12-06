@@ -7,9 +7,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Kododo.RunWay.EntityFramework.Entities;
 
 [Table("jobs")]
-[Index(nameof(Status))]
+// No index on the status alone: each of the indexes below starts with it.
 [Index(nameof(ScheduledAt))]
 [Index(nameof(Status), nameof(ScheduledAt))]
+// The order in which runners claim waiting jobs.
+[Index(nameof(Status), nameof(Priority), nameof(ScheduledAt), nameof(Id), IsDescending = [false, true, false, false])]
+// The lists of the dashboard, and the deletion of old jobs.
+[Index(nameof(Status), nameof(ModifiedAt))]
 internal sealed class DbJob
 {
     [Key]

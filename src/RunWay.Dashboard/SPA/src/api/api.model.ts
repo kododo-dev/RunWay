@@ -1,4 +1,4 @@
-﻿export type JobStatus = 'Pending' | 'Running' | 'Succeeded' | 'Failed';
+﻿export type JobStatus = 'Scheduled' | 'Running' | 'Succeeded' | 'Failed';
 export type JobCategory = 'Pending' | 'Running' | 'Succeeded' | 'Failed' | 'Retrying';
 export type JobAuditItemType = 'Created' | 'Scheduled' | 'Started' | 'Succeeded' | 'Failed';
 export type RunnerStatus = 'Online' | 'Offline';
@@ -24,6 +24,30 @@ export interface JobListItem {
     priority: number;
     retriesCount: number;
     status: JobStatus;
+    recurring?: boolean;
+    /** Only in the list of failed jobs: the first line of the last error. */
+    error?: string | null;
+}
+
+export interface PendingSummary {
+    /** The server's time the counts are from. */
+    now: string;
+    due: number;
+    oldestDueAt: string | null;
+    /** Jobs in each of the next twelve five-minute periods. */
+    nextHour: number[];
+    total: number;
+    byType: PendingType[];
+    /** The first jobs whose time has not come yet. */
+    next: JobListItem[];
+}
+
+export interface PendingType {
+    type: JobType;
+    count: number;
+    due: number;
+    firstAt: string;
+    lastAt: string;
 }
 
 export interface JobAuditItem {
@@ -56,6 +80,9 @@ export interface Recurrence {
     rule: string;
     type: JobType;
     data: string;
+    nextRuns: string[];
+    /** Today's runs in minutes from the viewer's midnight. */
+    dayRuns: number[];
 }
 
 export interface Runner {

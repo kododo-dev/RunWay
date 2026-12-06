@@ -94,6 +94,21 @@ public sealed class Job(JobId id, int version, JobData data, JobOptions options,
         this._pendingEvents.Add(new JobAuditRecord(DateTimeOffset.UtcNow, JobAuditRecordType.Scheduled, this.ScheduledAt.UtcDateTime.ToString("O")));
     }
 
+    /// <summary>
+    /// Gives a running job back to the queue without counting a try, e.g. when its runner shuts down. It is scheduled
+    /// to run again now.
+    /// </summary>
+    public void Released()
+    {
+        if (this.Status != JobStatus.Running)
+            throw new InvalidOperationException("Only running jobs can be released.");
+
+        this.Status = JobStatus.Scheduled;
+        this.RunnerId = null;
+        this.ScheduledAt = DateTimeOffset.UtcNow;
+        this._pendingEvents.Add(new JobAuditRecord(DateTimeOffset.UtcNow, JobAuditRecordType.Scheduled, this.ScheduledAt.UtcDateTime.ToString("O")));
+    }
+
     public void Failed(string failureReason)
     {
         if(this.Status != JobStatus.Running)

@@ -9,7 +9,15 @@ internal sealed class GetJobDetailsRequestHandler(IJobStore store) : IRequestHan
     public async Task<Details> HandleAsync(GetJobDetails request, CancellationToken cancellationToken)
     {
         var id = new JobId(request.Id);
-        var jobDetails = await store.GetDetailsAsync(id, cancellationToken);
+        JobDetails jobDetails;
+        try
+        {
+            jobDetails = await store.GetDetailsAsync(id, cancellationToken);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            throw RequestException.NotFound(ex.Message);
+        }
         
         return new Details(
             jobDetails.Id.Value,

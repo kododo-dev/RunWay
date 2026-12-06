@@ -5,6 +5,7 @@ using Kododo.RunWay.Core.Runners;
 using Kododo.RunWay.Core.Store;
 using Kododo.RunWay.Core.Store.Queries;
 using Kododo.RunWay.EntityFramework.Entities;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kododo.RunWay.EntityFramework;
@@ -13,7 +14,7 @@ internal sealed class Store(JobsDbContext db) : IStore
 {
     public async Task<Job?> FindAsync(JobId jobId, CancellationToken stoppingToken)
     {
-        var id = ParseId(jobId);
+        if (!long.TryParse(jobId.Value, out var id)) return null;
         var dbJob = await db.Jobs
             .Include(x => x.Recurrence)
             .AsNoTracking()
@@ -22,7 +23,12 @@ internal sealed class Store(JobsDbContext db) : IStore
         return dbJob == null ? null : ToJob(dbJob);
     }
     
-    public async Task<RunnerId> RegisterRunnerAsync(string name,  IReadOnlyCollection<string> types, DateTimeOffset expiresAt, CancellationToken stoppingToken)
+    // The times of runners are taken from the clock of the database (DateTime.UtcNow inside a query is translated to
+    // it), so that runners on machines whose clocks disagree still agree on which of them has expired.
+    public Task<RunnerId> RegisterRunnerAsync(string name, IReadOnlyCollection<string> types, TimeSpan timeout, CancellationToken stoppingToken) =>
+        UntrackedAsync(() => AddRunnerAsync(name, types, timeout, stoppingToken));
+
+    private async Task<RunnerId> AddRunnerAsync(string name, IReadOnlyCollection<string> types, TimeSpan timeout, CancellationToken stoppingToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
         var dbRunner = new DbRunner
@@ -30,7 +36,7 @@ internal sealed class Store(JobsDbContext db) : IStore
             Name = name,
             CreatedAt = DateTime.UtcNow,
             LastSeenAt = DateTime.UtcNow,
-            ExpiresAt = expiresAt.UtcDateTime,
+            ExpiresAt = DateTime.UtcNow,
             JobTypes = types.Select(x => new DbRunnerJobType
             {
                 JobType = x
@@ -39,35 +45,81 @@ internal sealed class Store(JobsDbContext db) : IStore
         
         db.Runners.Add(dbRunner);
         await db.SaveChangesAsync(stoppingToken);
+        var seconds = TimeoutInSeconds(timeout);
+        await db.Runners
+            .Where(x => x.Id == dbRunner.Id)
+            .ExecuteUpdateAsync(
+                x => x.SetProperty(w => w.CreatedAt, w => DateTime.UtcNow)
+                    .SetProperty(w => w.LastSeenAt, w => DateTime.UtcNow)
+                    .SetProperty(w => w.ExpiresAt, w => DateTime.UtcNow.AddSeconds(seconds)),
+                stoppingToken);
         await transaction.CommitAsync(stoppingToken);
         return new RunnerId(dbRunner.Id.ToString());
     }
 
-    public async Task KeepAliveAsync(RunnerId runnerId, DateTimeOffset expiresAt, CancellationToken stoppingToken)
+    // Only a runner that has not expired is kept alive: once expired, another runner may already be failing its jobs
+    // and about to remove it.
+    public async Task<bool> KeepAliveAsync(RunnerId runnerId, TimeSpan timeout, CancellationToken stoppingToken)
     {
+        if (!long.TryParse(runnerId.Value, out var id)) return false;
+        var seconds = TimeoutInSeconds(timeout);
         await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
-        await db.Runners
-            .Where(x => x.Id == ParseId(runnerId))
+        var updated = await db.Runners
+            .Where(x => x.Id == id && x.ExpiresAt > DateTime.UtcNow)
             .ExecuteUpdateAsync(
-            x => 
-                x.SetProperty(w => w.LastSeenAt, DateTime.UtcNow)
-                    .SetProperty(w => w.ExpiresAt, expiresAt.UtcDateTime),
-            stoppingToken);
+                x => x.SetProperty(w => w.LastSeenAt, w => DateTime.UtcNow)
+                    .SetProperty(w => w.ExpiresAt, w => DateTime.UtcNow.AddSeconds(seconds)),
+                stoppingToken);
+        // With SET NOCOUNT ON, SQL Server reports -1 rows whatever was updated; the row itself tells then.
+        var alive = updated >= 0
+            ? updated > 0
+            : await db.Runners.AnyAsync(x => x.Id == id && x.ExpiresAt > DateTime.UtcNow, stoppingToken);
         await transaction.CommitAsync(stoppingToken);
+        return alive;
     }
 
     public async Task RemoveRunnerAsync(RunnerId runnerId, CancellationToken stoppingToken)
     {
+        if (!long.TryParse(runnerId.Value, out var id)) return;
         await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
-        await db.Runners
-            .Where(x => x.Id == ParseId(runnerId))
-            .ExecuteDeleteAsync(stoppingToken);
+        // A job whose result could not be saved still points at the runner, and the reference has no ON DELETE. The
+        // runner is expired instead, so that maintenance fails such jobs and then removes it.
+        if (await db.Jobs.AnyAsync(j => j.RunnerId == id, stoppingToken))
+        {
+            await db.Runners
+                .Where(x => x.Id == id)
+                .ExecuteUpdateAsync(x => x.SetProperty(w => w.ExpiresAt, w => DateTime.UtcNow), stoppingToken);
+        }
+        else
+        {
+            await db.Runners
+                .Where(x => x.Id == id)
+                .ExecuteDeleteAsync(stoppingToken);
+        }
         await transaction.CommitAsync(stoppingToken);
     }
 
+    public async Task<bool> RemoveLostRunnerAsync(RunnerId runnerId, CancellationToken stoppingToken)
+    {
+        if (!long.TryParse(runnerId.Value, out var id)) return false;
+        await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
+        var deleted = await db.Runners
+            .Where(x => x.Id == id && x.ExpiresAt < DateTime.UtcNow && !db.Jobs.Any(j => j.RunnerId == x.Id))
+            .ExecuteDeleteAsync(stoppingToken);
+        var removed = deleted >= 0
+            ? deleted > 0
+            : !await db.Runners.AnyAsync(x => x.Id == id, stoppingToken);
+        await transaction.CommitAsync(stoppingToken);
+        return removed;
+    }
+
+    // Whole seconds, as SQL Server adds them to a date; at least one, so a runner is not born expired.
+    private static double TimeoutInSeconds(TimeSpan timeout) =>
+        Math.Clamp(Math.Floor(timeout.TotalSeconds), 1, int.MaxValue);
+
     public async Task<RunnerDetails> GetRunnerDetailsAsync(RunnerId runnerId, CancellationToken stoppingToken)
     {
-        var id = ParseId(runnerId);
+        if (!long.TryParse(runnerId.Value, out var id)) throw RunnerNotFound(runnerId);
         return await db.Runners
             .AsNoTracking()
             .Include(x => x.JobTypes)
@@ -86,21 +138,22 @@ internal sealed class Store(JobsDbContext db) : IStore
                     .ToArray(),
                 runner.ExpiresAt
             ))
-            .FirstAsync(stoppingToken);
+            .FirstOrDefaultAsync(stoppingToken) ?? throw RunnerNotFound(runnerId);
     }
 
     public async Task<IReadOnlyCollection<Runner>> GetAllRunnersAsync(CancellationToken stoppingToken)
     {
         var runners = await db.Runners
             .AsNoTracking()
-            .Include(x => x.JobTypes)
+            .Select(x => new { x.Id, x.Name, x.LastSeenAt, x.ExpiresAt, Expired = x.ExpiresAt < DateTime.UtcNow })
             .ToArrayAsync(stoppingToken);
 
         return runners.Select(w => new Runner(
             ToRunnerId(w.Id)!.Value,
             w.Name,
             w.LastSeenAt,
-            w.ExpiresAt
+            w.ExpiresAt,
+            w.Expired ? RunnerStatus.Offline : RunnerStatus.Online
         )).ToArray();
     }
 
@@ -109,7 +162,10 @@ internal sealed class Store(JobsDbContext db) : IStore
         await db.Database.MigrateAsync(stoppingToken);
     }
     
-    public async Task<Job> CreateWithoutTransactionAsync(Job job, CancellationToken stoppingToken)
+    public Task<Job> CreateWithoutTransactionAsync(Job job, CancellationToken stoppingToken) =>
+        UntrackedAsync(() => CreateJobAsync(job, stoppingToken));
+
+    private async Task<Job> CreateJobAsync(Job job, CancellationToken stoppingToken)
     {
         long? recurrenceId = null;
 
@@ -144,10 +200,18 @@ internal sealed class Store(JobsDbContext db) : IStore
 
         await db.SaveChangesAsync(stoppingToken);
 
-        return ToJob(dbJob);
+        // The recurrence is not tracked, so it is set from the job itself.
+        var created = ToJob(dbJob);
+        return recurrenceId == null
+            ? created
+            : new Job(created.Id, created.Version, created.Data, created.Options, job.RecurrenceId, created.Status,
+                created.RunnerId, created.ModifiedAt, created.ScheduledAt, created.RetriesCount);
     }
 
-    public async Task<Job> UpdateWithoutTransactionAsync(Job job, CancellationToken stoppingToken)
+    public Task<Job> UpdateWithoutTransactionAsync(Job job, CancellationToken stoppingToken) =>
+        UntrackedAsync(() => UpdateJobAsync(job, stoppingToken));
+
+    private async Task<Job> UpdateJobAsync(Job job, CancellationToken stoppingToken)
     {
         var id = ParseId(job.Id);
         var dbJob = await db.Jobs
@@ -250,9 +314,70 @@ internal sealed class Store(JobsDbContext db) : IStore
         return query.CountAsync(stoppingToken);
     }
 
+    public async Task<IReadOnlyCollection<JobTypeCount>> GetCountByTypeAsync(JobsFilter filter, CancellationToken stoppingToken)
+    {
+        var groups = await ApplyFilter(db.Jobs.AsNoTracking(), filter)
+            .GroupBy(x => x.Type)
+            .Select(g => new { Type = g.Key, Count = g.Count(), First = g.Min(x => x.ScheduledAt), Last = g.Max(x => x.ScheduledAt) })
+            .ToArrayAsync(stoppingToken);
+
+        return groups
+            .Select(g => new JobTypeCount(g.Type, g.Count, AsUtc(g.First), AsUtc(g.Last)))
+            .ToArray();
+
+        static DateTimeOffset AsUtc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+    }
+
+    public async Task<IReadOnlyList<int>> GetCountsByPeriodAsync(JobsFilter filter, IReadOnlyList<DateTimeOffset> bounds, CancellationToken stoppingToken)
+    {
+        var counts = new int[Math.Max(bounds.Count - 1, 0)];
+        if (counts.Length == 0) return counts;
+
+        var ends = bounds.Select(b => b.UtcDateTime).ToArray();
+        // A query per batch, grouped by CASE WHEN scheduled_at <= ends[1] THEN 0 WHEN ... END. The CASE is nested once
+        // per period, and SQL Server refuses nesting deeper than 10.
+        const int batchSize = 8;
+        for (var start = 0; start < counts.Length; start += batchSize)
+        {
+            var end = Math.Min(start + batchSize, counts.Length);
+            var job = Expression.Parameter(typeof(DbJob), "x");
+            var scheduledAt = Expression.Property(job, nameof(DbJob.ScheduledAt));
+            Expression period = Expression.Constant(end - 1);
+            for (var i = end - 2; i >= start; i--)
+                period = Expression.Condition(Expression.LessThanOrEqual(scheduledAt, Expression.Constant(ends[i + 1])), Expression.Constant(i), period);
+
+            var first = ends[start];
+            var last = ends[end];
+            var groups = await ApplyFilter(db.Jobs.AsNoTracking(), filter)
+                .Where(x => x.ScheduledAt > first && x.ScheduledAt <= last)
+                .GroupBy(Expression.Lambda<Func<DbJob, int>>(period, job))
+                .Select(g => new { Period = g.Key, Count = g.Count() })
+                .ToArrayAsync(stoppingToken);
+
+            foreach (var g in groups) counts[g.Period] = g.Count;
+        }
+
+        return counts;
+    }
+
+    public async Task<IReadOnlyDictionary<JobId, string>> GetLastErrorsAsync(IReadOnlyCollection<JobId> jobIds, CancellationToken stoppingToken)
+    {
+        var ids = jobIds.Select(x => long.TryParse(x.Value, out var id) ? id : (long?)null).OfType<long>().ToArray();
+        var failures = await db.JobsAudit
+            .AsNoTracking()
+            .Where(a => ids.Contains(a.JobId) && a.Type == JobAuditRecordType.Failed)
+            .Select(a => new { a.JobId, a.Time, a.Details })
+            .ToArrayAsync(stoppingToken);
+
+        return failures
+            .Where(a => a.Details != null)
+            .GroupBy(a => a.JobId)
+            .ToDictionary(g => ToJobId(g.Key), g => g.MaxBy(a => a.Time)!.Details!);
+    }
+
     public async Task<JobDetails> GetDetailsAsync(JobId jobId, CancellationToken stoppingToken)
     {
-        var id = ParseId(jobId);
+        if (!long.TryParse(jobId.Value, out var id)) throw JobNotFound(jobId);
         var result = await db.Jobs
             .Include(x => x.Recurrence)
             .AsNoTracking()
@@ -266,7 +391,7 @@ internal sealed class Store(JobsDbContext db) : IStore
                     .OrderByDescending(a => a.Time)
                     .ToArray()
             })
-            .FirstAsync(stoppingToken);
+            .FirstOrDefaultAsync(stoppingToken) ?? throw JobNotFound(jobId);
 
         return new JobDetails(
             jobId,
@@ -284,12 +409,48 @@ internal sealed class Store(JobsDbContext db) : IStore
         );
     }
 
+    private const int DeleteBatchSize = 1000;
+
+    // In batches, each in a short transaction of its own, so that deleting many old jobs neither holds locks on the
+    // tables for long nor grows one huge transaction. The audit and the jobs of a batch go by the same ids.
     public async Task DeleteAsync(JobsFilter filter, CancellationToken stoppingToken)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
-        var jobsToDelete = ApplyFilter(db.Jobs, filter);
-        await jobsToDelete.ExecuteDeleteAsync(stoppingToken);
-        await transaction.CommitAsync(stoppingToken);
+        var lastId = long.MinValue;
+        while (true)
+        {
+            var from = lastId;
+            var ids = await ApplyFilter(db.Jobs.AsNoTracking(), filter)
+                .Where(x => x.Id > from)
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id)
+                .Take(DeleteBatchSize)
+                .ToArrayAsync(stoppingToken);
+            if (ids.Length == 0) return;
+            lastId = ids[^1];
+
+            await using (var transaction = await db.Database.BeginTransactionAsync(stoppingToken))
+            {
+                // Checked again inside the transaction, as a job may have changed since. A job a recurrence still
+                // points at stays: the reference has no ON DELETE. The recurrence lets it go when it gets its next job.
+                var batch = await ApplyFilter(db.Jobs.AsNoTracking(), filter)
+                    .Where(x => ids.Contains(x.Id) && !db.Recurrences.Any(r => r.JobId == x.Id))
+                    .Select(x => x.Id)
+                    .ToArrayAsync(stoppingToken);
+                if (batch.Length > 0)
+                {
+                    // The audit has no foreign key to its job, so it is deleted here or not at all.
+                    await db.JobsAudit
+                        .Where(a => batch.Contains(a.JobId))
+                        .ExecuteDeleteAsync(stoppingToken);
+                    await db.Jobs
+                        .Where(x => batch.Contains(x.Id))
+                        .ExecuteDeleteAsync(stoppingToken);
+                }
+                await transaction.CommitAsync(stoppingToken);
+            }
+
+            if (ids.Length < DeleteBatchSize) return;
+        }
     }
 
     public async Task<Recurrence?> FindRecurrenceAsync(RecurrenceId id, CancellationToken stoppingToken)
@@ -302,7 +463,10 @@ internal sealed class Store(JobsDbContext db) : IStore
         return dbRecurrence == null ? null : ToRecurrence(dbRecurrence);
     }
 
-    public async Task<Recurrence> CreateRecurrenceWithoutTransactionAsync(Recurrence recurrence, CancellationToken stoppingToken)
+    public Task<Recurrence> CreateRecurrenceWithoutTransactionAsync(Recurrence recurrence, CancellationToken stoppingToken) =>
+        UntrackedAsync(() => CreateRecurrenceAsync(recurrence, stoppingToken));
+
+    private async Task<Recurrence> CreateRecurrenceAsync(Recurrence recurrence, CancellationToken stoppingToken)
     {
         var dbRecurrence = new DbRecurrence
         {
@@ -321,7 +485,10 @@ internal sealed class Store(JobsDbContext db) : IStore
         return result;
     }
 
-    public async Task<Recurrence> UpdateRecurrenceWithoutTransactionAsync(Recurrence recurrence, CancellationToken stoppingToken)
+    public Task<Recurrence> UpdateRecurrenceWithoutTransactionAsync(Recurrence recurrence, CancellationToken stoppingToken) =>
+        UntrackedAsync(() => UpdateRecurrenceAsync(recurrence, stoppingToken));
+
+    private async Task<Recurrence> UpdateRecurrenceAsync(Recurrence recurrence, CancellationToken stoppingToken)
     {
         var dbRecurrence = await db.Recurrences
             .FirstAsync(x => x.Key == recurrence.Id.Value, stoppingToken);
@@ -350,6 +517,7 @@ internal sealed class Store(JobsDbContext db) : IStore
             .Include(x => x.Job)
             .AsNoTracking()
             .OrderBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
             .Select(r => ToRecurrence(r));
 
         var count = await query.CountAsync(stoppingToken);
@@ -371,6 +539,26 @@ internal sealed class Store(JobsDbContext db) : IStore
         var dbTransaction = await db.Database.BeginTransactionAsync(stoppingToken);
         return new Transaction(dbTransaction);
     }
+
+    // Nothing stays tracked after a write. A failed save leaves its entities tracked, and the next SaveChanges of the
+    // scope would try them again. A saved entity is not safe either: when its transaction is rolled back or its commit
+    // fails, the tracked copy keeps a version the database never got, and every later update of it in this scope would
+    // fail as a concurrency conflict. Tracked entities would also hide newer versions from the queries that follow.
+    private async Task<T> UntrackedAsync<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return await action();
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private static KeyNotFoundException JobNotFound(JobId id) => new($"Job {id.Value} does not exist.");
+
+    private static KeyNotFoundException RunnerNotFound(RunnerId id) => new($"Runner {id.Value} does not exist.");
 
     private static long ParseId(JobId jobId) => long.Parse(jobId.Value);
     
@@ -404,15 +592,22 @@ internal sealed class Store(JobsDbContext db) : IStore
             query = query.Where(x => x.ScheduledAt <= filter.MaxScheduledAt.Value.UtcDateTime);
         }
         
+        if (filter.ScheduledAfter.HasValue)
+        {
+            query = query.Where(x => x.ScheduledAt > filter.ScheduledAfter.Value.UtcDateTime);
+        }
+
         if (filter.MaxModifiedAt.HasValue)
         {
-            query = query.Where(x => x.ModifiedAt <= filter.MaxModifiedAt.Value);
+            query = query.Where(x => x.ModifiedAt <= filter.MaxModifiedAt.Value.UtcDateTime);
         }
 
         if (filter.SuitableForRunnerId.HasValue)
         {
+            // An expired runner claims nothing: its jobs may be failed and given to others at any moment.
+            var runnerId = ParseId(filter.SuitableForRunnerId.Value);
             var jobTypes = db.RunnerJobTypes
-                .Where(wt => wt.RunnerId == ParseId(filter.SuitableForRunnerId.Value))
+                .Where(wt => wt.RunnerId == runnerId && db.Runners.Any(r => r.Id == runnerId && r.ExpiresAt > DateTime.UtcNow))
                 .Select(wt => wt.JobType);
             
             query = query.Where(x => jobTypes.Contains(x.Type));
@@ -426,6 +621,12 @@ internal sealed class Store(JobsDbContext db) : IStore
         if (filter.RecurrenceId.HasValue)
         {
             query = query.Where(x => x.Recurrence != null && x.Recurrence.Key == filter.RecurrenceId.Value.Value);
+        }
+
+        if (filter.ExcludedIds != null && filter.ExcludedIds.Count > 0)
+        {
+            var excluded = filter.ExcludedIds.Select(x => long.TryParse(x.Value, out var id) ? id : (long?)null).OfType<long>().ToArray();
+            query = query.Where(x => !excluded.Contains(x.Id));
         }
 
         return query;

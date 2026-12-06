@@ -7,9 +7,12 @@ namespace Kododo.RunWay.Dashboard;
 
 public static class RunWayDashboardApplicationBuilderExtensions
 {
-    /// <summary>The dashboard as a Way.Shell module: <c>SPA/dist</c> is built with the wayModule() preset.</summary>
     internal static readonly WayModule Module =
-        new("scheduler", "Scheduler", typeof(RunWayDashboardApplicationBuilderExtensions).Assembly, "SPA/dist") { Icon = "schedule" };
+        new("scheduler", "Scheduler", typeof(RunWayDashboardApplicationBuilderExtensions).Assembly, "SPA/dist")
+        {
+            Icon = "schedule",
+            Names = new Dictionary<string, string> { ["pl"] = "Zadania w tle" },
+        };
 
     extension(IEndpointRouteBuilder endpoints)
     {

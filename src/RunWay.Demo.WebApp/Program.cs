@@ -22,10 +22,16 @@ services.AddRunWay(x =>
         {
             x.AddHandlersFromAssembly(typeof(Program).Assembly);
             x.DeleteSucceededAfterTimeSpan = TimeSpan.FromMinutes(10);
+            if (configuration["Demo:RunnerName"] is { Length: > 0 } name)
+                x.Name = name;
         });
     
     x.Options.SchedulerOptions.TransactionalDefault = true;
 });
+
+// Demo:Traffic=true keeps scheduling jobs, to watch the dashboard at work.
+var traffic = configuration.GetValue<bool>("Demo:Traffic");
+if (traffic) services.AddHostedService<TrafficGenerator>();
 
 var app = builder.Build();
 
@@ -83,5 +89,13 @@ await app.InitializeRunWayDatabaseAsync();
 
 await app.SetRecurrenceAsync("5 minutes interval", "*/5 * * * *",
     new RecurringJob { TaskName = "5 minutes interval job" });
+
+if (traffic)
+{
+    await app.SetRecurrenceAsync("Every minute heartbeat", "* * * * *",
+        new RecurringJob { TaskName = "heartbeat" });
+    await app.SetRecurrenceAsync("Every 2 minutes stock sync", "*/2 * * * *",
+        new DataSyncJob { Source = "warehouse-api", Destination = "orders-db", RecordCount = 2_000 });
+}
 
 app.Run();

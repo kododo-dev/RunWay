@@ -7,10 +7,8 @@ using Xunit;
 
 namespace Kododo.RunWay.Tests.Unit;
 
-/// <summary>
-/// The chains from the README, written the same way, through the public <see cref="IScheduler"/>:
-/// if a setting stops returning the builder that has ScheduleAsync / SetRecurrenceAsync, this file no longer compiles.
-/// </summary>
+// The chains from the README, through the public IScheduler: if a setting stops returning the builder that has
+// ScheduleAsync or SetRecurrenceAsync, this file no longer compiles.
 public class FluentJobBuilderTests
 {
     private sealed class SendEmailJob

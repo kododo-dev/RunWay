@@ -9,7 +9,15 @@ internal sealed class GetRunnerDetailsHandler(IRunnerStore store) : IRequestHand
     public async Task<RunnerDetailsDto> HandleAsync(GetRunnerDetails request, CancellationToken cancellationToken)
     {
         var id = new RunnerId(request.Id);
-        var details = await store.GetRunnerDetailsAsync(id, cancellationToken);
+        RunnerDetails details;
+        try
+        {
+            details = await store.GetRunnerDetailsAsync(id, cancellationToken);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            throw RequestException.NotFound(ex.Message);
+        }
         return new RunnerDetailsDto(
             details.Id.Value,
             details.Name,

@@ -11,6 +11,9 @@ public sealed record JobsFilter
     public int? MinRetriesCount { get; set; }
     
     public DateTimeOffset? MaxScheduledAt { get; set; }
+
+    /// <summary>Only jobs scheduled strictly after this time.</summary>
+    public DateTimeOffset? ScheduledAfter { get; set; }
     
     public RunnerId? SuitableForRunnerId { get; set; }
     
@@ -19,4 +22,7 @@ public sealed record JobsFilter
     public DateTimeOffset? MaxModifiedAt { get; set; }
     
     public RecurrenceId? RecurrenceId { get; set; }
+
+    /// <summary>Leaves out the jobs with these ids.</summary>
+    public IReadOnlyCollection<JobId>? ExcludedIds { get; set; }
 }

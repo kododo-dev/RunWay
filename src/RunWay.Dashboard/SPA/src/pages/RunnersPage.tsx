@@ -1,121 +1,78 @@
-import { useWayNavigate } from '../utils/useWayNavigate';
+import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
-import { useTheme } from '@mui/material/styles';
+import { EmptyState, Section } from '@kododo-dev/way-shell';
+import { useApi } from '../api/api';
+import type { Runner, RunnerDetails } from '../api/api.model';
+import Page from '../components/layout/Page';
+import { LoadingCards } from '../components/layout/parts';
+import { JobName, Ring, ServerDot, ServerTag, StateTag, WayLink, cardSx, gridSx, mutedSx, useStateColors } from '../components/layout/states';
 import { useRunners } from '../context/RunnersContext';
-import type {Runner} from '../api/api.model';
-import PageHeader from '../components/layout/PageHeader';
-import { useI18n } from '../i18n/i18n';
 import { formatRelativeTime } from '../utils/jobUtils';
+import { useI18n } from '../i18n/i18n';
 
-const MONO = { fontFamily: "'IBM Plex Mono', monospace" };
-const ONLINE_THRESHOLD_MS = 120_000;
+const SHOWN_JOBS = 5;
 
-function isOnline(lastSeenAt: string): boolean {
-  return Date.now() - new Date(lastSeenAt).getTime() < ONLINE_THRESHOLD_MS;
-}
-
-interface RunnerCardProps {
-  runner: Runner;
-}
-
-const RunnerCard = ({ runner }: RunnerCardProps) => {
-  const navigate = useWayNavigate();
-  const theme = useTheme();
-  const { t } = useI18n();
-  const isDark = theme.palette.mode === 'dark';
-  const online = isOnline(runner.lastSeenAt);
-
-  const cardBg      = isDark ? '#242424' : '#fff';
-  const borderColor = isDark ? '#2e2e2e' : '#e0e0e0';
-  const dimColor    = isDark ? '#555'    : '#aaa';
-  const onlineColor  = '#4caf50';
-  const offlineColor = '#f44336';
-
-  return (
-    <Box
-      onClick={() => navigate(`/runners/${runner.id}`)}
-      sx={{
-        background: cardBg,
-        border: `1px solid ${borderColor}`,
-        borderRadius: 1,
-        p: 2.5,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 1.25,
-        cursor: 'pointer',
-        transition: 'border-color 0.15s',
-        '&:hover': { borderColor: theme.palette.primary.main },
-      }}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-        <Box sx={{
-          width: 8, height: 8,
-          borderRadius: '50%',
-          flexShrink: 0,
-          backgroundColor: online ? onlineColor : offlineColor,
-          boxShadow: online ? `0 0 6px ${onlineColor}` : 'none',
-        }} />
-        <Typography sx={{
-          ...MONO,
-          fontSize: '0.88rem',
-          fontWeight: 700,
-          color: theme.palette.text.primary,
-          flex: 1,
-          minWidth: 0,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-        }}>
-          {runner.name}
-        </Typography>
-        <Typography sx={{ ...MONO, fontSize: '0.68rem', color: online ? onlineColor : offlineColor, fontWeight: 600, flexShrink: 0 }}>
-          {online ? t.online : t.offline}
-        </Typography>
-      </Box>
-
-      <Box sx={{ display: 'flex', gap: 1 }}>
-        <Typography sx={{ ...MONO, fontSize: '0.7rem', color: dimColor, minWidth: 72 }}>{t.runnerId}</Typography>
-        <Typography sx={{ ...MONO, fontSize: '0.7rem', color: theme.palette.text.secondary }}>{runner.id}</Typography>
-      </Box>
-      <Box sx={{ display: 'flex', gap: 1 }}>
-        <Typography sx={{ ...MONO, fontSize: '0.7rem', color: dimColor, minWidth: 72 }}>{t.lastSeen}</Typography>
-        <Typography sx={{ ...MONO, fontSize: '0.7rem', color: theme.palette.text.secondary }}>
-          {formatRelativeTime(runner.lastSeenAt, t)}
-        </Typography>
-      </Box>
-    </Box>
-  );
-};
-
-const RunnersPage = () => {
+export default function RunnersPage() {
   const { runners, loaded } = useRunners();
-  const theme = useTheme();
   const { t } = useI18n();
-  const isDark = theme.palette.mode === 'dark';
-  const dimColor = isDark ? '#555' : '#aaa';
-
+  const online = runners.filter(r => r.status === 'Online').length;
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      <PageHeader title={t.runners} />
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 3 }}>
-        {loaded && runners.length === 0 && (
-          <Typography sx={{ ...MONO, fontSize: '0.8rem', color: dimColor }}>
-            {t.noRunners}
-          </Typography>
-        )}
-        <Box sx={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-          gap: 2,
-        }}>
-          {runners.map(runner => (
-            <RunnerCard key={runner.id} runner={runner} />
-          ))}
-        </Box>
+    <Page title={t.runners}>
+      {!loaded && <LoadingCards />}
+      {loaded && runners.length === 0 && <Section flush><EmptyState title={t.noRunners} text={t.noRunnersText} /></Section>}
+      {runners.length > 0 && (
+        <>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            {online > 0 && <StateTag state="succeeded">{t.online}: {online}</StateTag>}
+            {online < runners.length && <StateTag state="failed">{t.offline}: {runners.length - online}</StateTag>}
+          </Box>
+          <Box sx={gridSx(300)}>{runners.map(r => <RunnerCard key={r.id} runner={r} />)}</Box>
+        </>
+      )}
+    </Page>
+  );
+}
+
+function RunnerCard({ runner }: { runner: Runner }) {
+  const api = useApi();
+  const { t } = useI18n();
+  const colors = useStateColors('running');
+  const bad = useStateColors('failed');
+  const [details, setDetails] = useState<RunnerDetails | null>(null);
+  const online = runner.status === 'Online';
+
+  // Refetched whenever the list brings a new runner object, so as often as the list.
+  useEffect(() => {
+    let mounted = true;
+    if (online) api.fetchRunner(runner.id).then(d => { if (mounted) setDetails(d); }, () => { /* the last ones stay */ });
+    return () => { mounted = false; };
+  }, [api, runner, online]);
+
+  const facts = [[t.lastSeen, formatRelativeTime(runner.lastSeenAt, t)], [t.categoryRunning, online ? details?.jobs.length ?? '' : 0]] as const;
+  return (
+    <Box sx={{ ...cardSx, p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75 }}>
+        <ServerDot online={online} />
+        <WayLink path={`runners/${runner.id}`} sx={{ flex: 1, minWidth: 0, '&:hover': { textDecoration: 'underline' } }}><JobName size="1rem">{runner.name}</JobName></WayLink>
+        <ServerTag online={online} />
       </Box>
+      <Box component="dl" sx={{ m: 0, display: 'flex', gap: 1.5 }}>
+        {facts.map(([name, value]) => (
+          <Box key={name} sx={{ flex: 1 }}>
+            <Box component="dt" sx={mutedSx}>{name}</Box>
+            <Box component="dd" sx={{ m: 0, minHeight: 21, fontSize: '0.875rem', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>{value}</Box>
+          </Box>
+        ))}
+      </Box>
+      {online ? details?.jobs.slice(0, SHOWN_JOBS).map(j => (
+        <WayLink key={j.id} path={`jobs/${j.id}`} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 1.5, py: 1, minHeight: 44, boxSizing: 'border-box', borderRadius: '8px', bgcolor: colors.soft, color: colors.text, fontSize: '0.875rem', '&:hover': { textDecoration: 'underline' } }}>
+          <Ring size={18} />
+          <Box component="span" title={j.type.fullName} sx={{ flex: 1, minWidth: 0, fontWeight: 500, overflowWrap: 'anywhere' }}>{j.type.name}</Box>
+          <Box component="span" sx={{ fontSize: '0.8125rem' }}>#{j.id}</Box>
+        </WayLink>
+      )) : (
+        <Box sx={{ bgcolor: bad.soft, borderRadius: '8px', px: 1.75, py: 1.5, fontSize: '0.8125rem' }}>{t.checkServer}</Box>
+      )}
     </Box>
   );
-};
-
-export default RunnersPage;
+}

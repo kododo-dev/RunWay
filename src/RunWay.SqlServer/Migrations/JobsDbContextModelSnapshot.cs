@@ -18,7 +18,7 @@ namespace Kododo.RunWay.SqlServer.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("runway")
-                .HasAnnotation("ProductVersion", "8.0.29")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -88,9 +88,12 @@ namespace Kododo.RunWay.SqlServer.Migrations
 
                     b.HasIndex("ScheduledAt");
 
-                    b.HasIndex("Status");
+                    b.HasIndex("Status", "ModifiedAt");
 
                     b.HasIndex("Status", "ScheduledAt");
+
+                    b.HasIndex("Status", "Priority", "ScheduledAt", "Id")
+                        .IsDescending(false, true, false, false);
 
                     b.ToTable("jobs", "runway");
                 });
