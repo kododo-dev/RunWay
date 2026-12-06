@@ -23,7 +23,12 @@ export const RunnersProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     let mounted = true;
     const load = async () => {
-      const data = await api.fetchRunners();
+      let data: Runner[];
+      try {
+        data = await api.fetchRunners();
+      } catch {
+        return;
+      }
       if (mounted) {
         setRunners(data);
         setLoaded(true);
@@ -44,4 +49,5 @@ export const RunnersProvider = ({ children }: { children: ReactNode }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useRunners = () => useContext(RunnersContext);

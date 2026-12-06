@@ -9,10 +9,6 @@ using Xunit;
 
 namespace Kododo.RunWay.Tests.Unit;
 
-/// <summary>
-/// SetRecurrenceAsync on an existing recurrence: a change of the data, the options or the expression is saved, and
-/// the job waiting for the next occurrence gets it, without a second job.
-/// </summary>
 public class RecurrenceUpdateTests
 {
     private const string Key = "report";
@@ -45,7 +41,7 @@ public class RecurrenceUpdateTests
     private static Job ExistingJob(JobData data, JobOptions options, JobStatus status = JobStatus.Scheduled, RunnerId? runner = null) =>
         new(new JobId("1"), 3, data, options, new RecurrenceId(Key), status, runner, DateTimeOffset.UtcNow, WaitingAt, 0);
 
-    /// <summary>The recurrence as read back from the store: new instances, equal values.</summary>
+    // As read back from the store: new instances, equal values.
     private void Stored(string rule, JobData data, JobOptions options, Job? currentJob) =>
         _store.FindRecurrenceAsync(Arg.Any<RecurrenceId>(), Arg.Any<CancellationToken>())
             .Returns(new Recurrence(new RecurrenceId(Key), 2, rule, data with { }, options with { RetryDelaysInSeconds = options.RetryDelaysInSeconds.ToArray() }, currentJob));

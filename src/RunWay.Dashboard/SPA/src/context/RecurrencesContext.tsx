@@ -20,7 +20,7 @@ export const RecurrencesProvider = ({ children }: { children: ReactNode }) => {
             try {
                 const data = await api.fetchRecurrences(1);
                 if (mounted) setTotalCount(data.totalItems || 0);
-            } catch {}
+            } catch { /* the last count stays */ }
         };
         load();
         const interval = setInterval(load, 30000);
@@ -37,4 +37,5 @@ export const RecurrencesProvider = ({ children }: { children: ReactNode }) => {
     );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useRecurrences = () => useContext(RecurrencesContext);

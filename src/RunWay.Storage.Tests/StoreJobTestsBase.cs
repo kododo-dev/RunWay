@@ -1,6 +1,7 @@
 ﻿using Kododo.RunWay.Core.Jobs;
 using Kododo.RunWay.Core.Jobs.Audit;
 using Kododo.RunWay.Core.Runners;
+using Kododo.RunWay.Core.Recurrences;
 using Kododo.RunWay.Core.Store;
 using Kododo.RunWay.Core.Store.Queries;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +20,94 @@ public abstract class StoreJobTestsBase<TFixture> : StoreTestBase<TFixture>
     {
         await base.InitializeAsync();
         _sampleRunner = await RegisterRunnerAsync("test-runner");
+    }
+
+    [Fact]
+    public async Task GetCountByTypeAsync_CountsByTypeWithFirstAndLastTime()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await Store.CreateAsync(Job.CreateNew(new JobData("TypeA", "{}"), JobOptions.Default, now.AddMinutes(-1)), CancellationToken.None);
+        await Store.CreateAsync(Job.CreateNew(new JobData("TypeA", "{}"), JobOptions.Default, now.AddMinutes(10)), CancellationToken.None);
+        await Store.CreateAsync(Job.CreateNew(new JobData("TypeB", "{}"), JobOptions.Default, now.AddMinutes(5)), CancellationToken.None);
+
+        var all = await Store.GetCountByTypeAsync(new JobsFilter { Statuses = [JobStatus.Scheduled] }, CancellationToken.None);
+        var due = await Store.GetCountByTypeAsync(new JobsFilter { Statuses = [JobStatus.Scheduled], MaxScheduledAt = now }, CancellationToken.None);
+
+        var a = Assert.Single(all, x => x.Type == "TypeA");
+        Assert.Equal(2, a.Count);
+        Assert.Equal(now.AddMinutes(-1), a.FirstScheduledAt, TimeSpan.FromSeconds(1));
+        Assert.Equal(now.AddMinutes(10), a.LastScheduledAt, TimeSpan.FromSeconds(1));
+        Assert.Equal(1, Assert.Single(all, x => x.Type == "TypeB").Count);
+        Assert.Equal(1, Assert.Single(due).Count);
+        Assert.Equal("TypeA", Assert.Single(due).Type);
+    }
+
+    [Fact]
+    public async Task GetCountsByPeriodAsync_CountsJobsInEachPeriod()
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var minutes in new[] { -1, 2, 3, 7, 20 })
+            await Store.CreateAsync(NewJob(scheduledAt: now.AddMinutes(minutes)), CancellationToken.None);
+
+        var counts = await Store.GetCountsByPeriodAsync(
+            new JobsFilter { Statuses = [JobStatus.Scheduled] },
+            [now, now.AddMinutes(5), now.AddMinutes(10), now.AddMinutes(15)],
+            CancellationToken.None);
+
+        Assert.Equal([2, 1, 0], counts);
+    }
+
+    [Fact]
+    public async Task GetCountsByPeriodAsync_CountsManyPeriods()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var bounds = Enumerable.Range(0, 13).Select(i => now.AddMinutes(5 * i)).ToArray();
+        foreach (var minutes in new[] { 1, 5, 6, 41, 42, 56, 60, 61 })
+            await Store.CreateAsync(NewJob(scheduledAt: now.AddMinutes(minutes)), CancellationToken.None);
+
+        var counts = await Store.GetCountsByPeriodAsync(
+            new JobsFilter { Statuses = [JobStatus.Scheduled] },
+            bounds,
+            CancellationToken.None);
+
+        Assert.Equal([2, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0, 2], counts);
+    }
+
+    [Fact]
+    public async Task ScheduledAfter_LeavesOutJobsAtOrBeforeTheTime()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await Store.CreateAsync(NewJob(scheduledAt: now.AddMinutes(-1)), CancellationToken.None);
+        await Store.CreateAsync(NewJob(scheduledAt: now.AddMinutes(1)), CancellationToken.None);
+
+        Assert.Equal(1, await Store.GetCountAsync(new JobsFilter { ScheduledAfter = now }, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetLastErrorsAsync_ReturnsTheLatestFailureOfEachJob()
+    {
+        var failed = await Store.CreateAsync(NewJob(retryDelays: [0]), CancellationToken.None);
+        failed.Started(_sampleRunner);
+        failed = await Store.UpdateAsync(failed, CancellationToken.None);
+        failed.Failed("first");
+        failed = await Store.UpdateAsync(failed, CancellationToken.None);
+        await Task.Delay(10);
+        failed.Started(_sampleRunner);
+        failed = await Store.UpdateAsync(failed, CancellationToken.None);
+        failed.Failed("second");
+        failed = await Store.UpdateAsync(failed, CancellationToken.None);
+        var waiting = await Store.CreateAsync(NewJob(), CancellationToken.None);
+
+        var errors = await Store.GetLastErrorsAsync([failed.Id, waiting.Id], CancellationToken.None);
+
+        Assert.Equal("second", Assert.Single(errors).Value);
+    }
+
+    [Fact]
+    public async Task GetDetailsAsync_UnknownJob_ThrowsKeyNotFound()
+    {
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => Store.GetDetailsAsync(new JobId("999999"), CancellationToken.None));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => Store.GetDetailsAsync(new JobId("abc"), CancellationToken.None));
     }
 
     [Fact]
@@ -278,5 +367,133 @@ public abstract class StoreJobTestsBase<TFixture> : StoreTestBase<TFixture>
 
         Assert.NotNull(result);
         Assert.Equal(job.Id, result.Id);
+    }
+
+    private async Task<Job> FailedJobAsync()
+    {
+        var job = await Store.CreateAsync(NewJob(), CancellationToken.None);
+        job.Started(_sampleRunner);
+        job = await Store.UpdateAsync(job, CancellationToken.None);
+        job.Failed("error");
+        return await Store.UpdateAsync(job, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_DeletesTheAuditOfTheDeletedJobs()
+    {
+        var deleted = await FailedJobAsync();
+        var kept = await Store.CreateAsync(NewJob(), CancellationToken.None);
+
+        await Store.DeleteAsync(new JobsFilter { Statuses = [JobStatus.Failed] }, CancellationToken.None);
+
+        Assert.Null(await Store.FindAsync(deleted.Id, CancellationToken.None));
+        Assert.Empty(await Store.GetLastErrorsAsync([deleted.Id], CancellationToken.None));
+        Assert.NotEmpty((await Store.GetDetailsAsync(kept.Id, CancellationToken.None)).Audit);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_JobARecurrencePointsAt_IsKeptAndTheOthersDeleted()
+    {
+        var current = await FailedJobAsync();
+        var other = await FailedJobAsync();
+        await Store.CreateRecurrenceWithoutTransactionAsync(
+            new Recurrence(new RecurrenceId("recurrence"), 1, "0 * * * *", current.Data, current.Options, current), CancellationToken.None);
+
+        await Store.DeleteAsync(new JobsFilter { Statuses = [JobStatus.Failed] }, CancellationToken.None);
+
+        Assert.NotNull(await Store.FindAsync(current.Id, CancellationToken.None));
+        Assert.NotEmpty(await Store.GetLastErrorsAsync([current.Id], CancellationToken.None));
+        Assert.Null(await Store.FindAsync(other.Id, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_AfterAnUpdateWasRolledBack_Succeeds()
+    {
+        var created = await Store.CreateAsync(NewJob(), CancellationToken.None);
+        await using (var transaction = await Store.BeginTransactionAsync(CancellationToken.None))
+        {
+            var first = (await Store.FindAsync(created.Id, CancellationToken.None))!;
+            first.Started(_sampleRunner);
+            await Store.UpdateWithoutTransactionAsync(first, CancellationToken.None);
+            // Not committed, like a commit that failed.
+        }
+
+        var again = (await Store.FindAsync(created.Id, CancellationToken.None))!;
+        again.Started(_sampleRunner);
+        var saved = await Store.UpdateAsync(again, CancellationToken.None);
+
+        Assert.Equal(JobStatus.Running, saved.Status);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_MoreJobsThanOneBatch_DeletesThemAllWithTheirAudit()
+    {
+        var jobs = new List<Job>();
+        for (var i = 0; i < 1001; i++) jobs.Add(await FailedJobAsync());
+        var kept = await Store.CreateAsync(NewJob(), CancellationToken.None);
+
+        await Store.DeleteAsync(new JobsFilter { Statuses = [JobStatus.Failed] }, CancellationToken.None);
+
+        Assert.Equal(0, await Store.GetCountAsync(new JobsFilter { Statuses = [JobStatus.Failed] }, CancellationToken.None));
+        Assert.Empty(await Store.GetLastErrorsAsync([jobs[0].Id, jobs[^1].Id], CancellationToken.None));
+        Assert.NotNull(await Store.FindAsync(kept.Id, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ByModificationTime_DeletesOnlyTheOlderJobs()
+    {
+        var job = await FailedJobAsync();
+
+        await Store.DeleteAsync(new JobsFilter { Statuses = [JobStatus.Failed], MaxModifiedAt = DateTimeOffset.UtcNow.AddHours(-1) }, CancellationToken.None);
+        Assert.NotNull(await Store.FindAsync(job.Id, CancellationToken.None));
+
+        await Store.DeleteAsync(new JobsFilter { Statuses = [JobStatus.Failed], MaxModifiedAt = DateTimeOffset.UtcNow.AddMinutes(1) }, CancellationToken.None);
+        Assert.Null(await Store.FindAsync(job.Id, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetOneOrDefaultAsync_SuitableForAnExpiredRunner_FindsNothing()
+    {
+        var runnerId = await Store.RegisterRunnerAsync("short-lived", ["TestJob"], TimeSpan.FromSeconds(1), CancellationToken.None);
+        await Store.CreateAsync(NewJob(), CancellationToken.None);
+        var query = ScheduledJobsQuery();
+        query.Filter!.SuitableForRunnerId = runnerId;
+        Assert.NotNull(await Store.GetOneOrDefaultAsync(query, CancellationToken.None));
+
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+
+        Assert.Null(await Store.GetOneOrDefaultAsync(query, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetOneOrDefaultAsync_ExcludedIds_LeavesThemOut()
+    {
+        var first = await Store.CreateAsync(NewJob(scheduledAt: DateTimeOffset.UtcNow.AddMinutes(-2)), CancellationToken.None);
+        var second = await Store.CreateAsync(NewJob(scheduledAt: DateTimeOffset.UtcNow.AddMinutes(-1)), CancellationToken.None);
+        var query = ScheduledJobsQuery();
+        query.Filter!.SuitableForRunnerId = _sampleRunner.Id;
+
+        query.Filter.ExcludedIds = [first.Id];
+        Assert.Equal(second.Id, (await Store.GetOneOrDefaultAsync(query, CancellationToken.None))?.Id);
+
+        query.Filter.ExcludedIds = [first.Id, second.Id];
+        Assert.Null(await Store.GetOneOrDefaultAsync(query, CancellationToken.None));
+    }
+
+    // A runner that lost the answer to the saving of a result finds its own write by the audit record of the result.
+    [Fact]
+    public async Task GetDetailsAsync_AuditRecordOfAResult_KeepsItsTimeAndDetails()
+    {
+        var job = await Store.CreateAsync(NewJob(retryDelays: [30]), CancellationToken.None);
+        job.Started(_sampleRunner);
+        var running = await Store.UpdateAsync(job, CancellationToken.None);
+        running.Failed("handler error");
+        var record = running.PendingEvents.Last();
+        await Store.UpdateAsync(running, CancellationToken.None);
+
+        var details = await Store.GetDetailsAsync(job.Id, CancellationToken.None);
+
+        Assert.Contains(details.Audit, a => a.Type == record.Type && a.Details == record.Details
+            && (a.Time - record.Time).Duration() < TimeSpan.FromMilliseconds(1));
     }
 }

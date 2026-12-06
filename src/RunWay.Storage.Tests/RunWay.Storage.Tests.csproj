@@ -12,12 +12,12 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3.extensibility.core" />
     <PackageReference Include="xunit.v3.assert" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\RunWay\RunWay.csproj" />
     <ProjectReference Include="..\RunWay.Core\RunWay.Core.csproj" />
+    <ProjectReference Include="..\RunWay.EntityFramework\RunWay.EntityFramework.csproj" />
   </ItemGroup>
 
 </Project>

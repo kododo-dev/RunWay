@@ -6,7 +6,7 @@
     </ItemGroup>
 
     <PropertyGroup>
-      <Description>Core abstractions for RunWay — IStore, IJobHandler, and job models. Reference this package when implementing a custom storage backend or job handler.</Description>
+      <Description>Core abstractions for RunWay: IStore, IJobHandler, and job models. Reference this package when implementing a custom storage backend or job handler.</Description>
       <PackageLicenseExpression>MIT</PackageLicenseExpression>
       <RepositoryUrl>https://github.com/kododo-dev/RunWay</RepositoryUrl>
       <GeneratePackageOnBuild>true</GeneratePackageOnBuild>

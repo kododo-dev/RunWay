@@ -1,5 +1,6 @@
 ﻿using Kododo.RunWay.Core.Handlers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace Kododo.RunWay.Runner;
@@ -11,8 +12,11 @@ public static class RunWayConfigurationExtensions
         var tempOptions = new JobRunnerOptions();
         configureOptions?.Invoke(tempOptions);
 
-        configuration.Services.Configure(configureOptions ?? (_ => { }));
-        configuration.Services.AddSingleton<IValidateOptions<JobRunnerOptions>, JobRunnerOptionsValidator>();
+        // Checked when the host starts, so that wrong options stop the application rather than the runner alone.
+        configuration.Services.AddOptions<JobRunnerOptions>()
+            .Configure(configureOptions ?? (_ => { }))
+            .ValidateOnStart();
+        configuration.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<JobRunnerOptions>, JobRunnerOptionsValidator>());
         
         foreach (var handlerType in tempOptions.HandlerTypes)
         {

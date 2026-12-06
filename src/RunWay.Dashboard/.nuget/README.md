@@ -1,6 +1,6 @@
 # Kododo.RunWay.Dashboard
 
-Embedded web dashboard for [Kododo.RunWay](https://www.nuget.org/packages/Kododo.RunWay). Inspect job statuses, audit timelines, and runner health directly from your ASP.NET Core application — no separate deployment required.
+Embedded web dashboard for [Kododo.RunWay](https://www.nuget.org/packages/Kododo.RunWay). Inspect job statuses, audit timelines, and runner health directly from your ASP.NET Core application, without a separate deployment.
 
 ## Install
 
@@ -15,7 +15,7 @@ dotnet add package Kododo.RunWay.Dashboard
 builder.Services.AddRunWay(x =>
 {
     x.UsePostgreSQL(...)
-     .AddDashboard();   // registers API handlers
+     .AddDashboard();   // registers the API handlers and Way.Shell
 });
 
 app.UseRunWayDashboard();  // mounts dashboard at /scheduler
@@ -44,10 +44,11 @@ The dashboard runs in [Kododo.Way.Shell](https://www.nuget.org/packages/Kododo.W
 
 ## Features
 
-- Job list with pagination and filtering by status
-- Per-job audit timeline showing status transitions and error details
-- Recurring job schedules with cron expressions and job history
-- Runner overview with health and heartbeat status
+- Job counts by status and a list for each status, with pagination
+- Waiting jobs by time, by type and as a chart of the next hour
+- The tries of each job with their errors, and requeueing of failed jobs
+- Recurring jobs with their cron rule, next runs, today's plan and past runs
+- Runners with their health, last heartbeat and running jobs
 
 ## Links
 

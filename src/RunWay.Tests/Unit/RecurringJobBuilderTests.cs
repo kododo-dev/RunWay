@@ -87,19 +87,20 @@ public class RecurringJobBuilderTests
 
         await builder.SetRecurrenceAsync("test-key", expression, CancellationToken.None);
 
-        _calculator.Received(1).CalculateNextOccurrence(expression, Arg.Any<DateTimeOffset>());
+        _calculator.Received().CalculateNextOccurrence(expression, Arg.Any<DateTimeOffset>());
     }
 
     [Fact]
     public async Task SetRecurrenceAsync_ExistingRecurrenceUnchanged_DoesNotUpdate()
     {
         const string expression = "0 * * * *";
-        // Serialized as the builder does it: RecurringJobBuilder<object> stores the type as System.Object.
+        // Serialized as the builder does it: RecurringJobBuilder<object> stores the type of the object itself.
         var existingData = _options.JobDataSerializer.Serialize<object>(new { });
         // The options the builder produces by default, as a separate list instance, like when read back from the store.
         var defaults = new JobOptionsBuilder(_options.SchedulerOptions);
         var existingOptions = new JobOptions(defaults.Priority, defaults.RetryDelaysInSeconds.ToArray(), defaults.Timeout);
-        var existing = Recurrence.CreateNew(new RecurrenceId("test-key"), expression, existingData, existingOptions);
+        var waiting = new Job(new JobId("1"), 1, existingData, existingOptions, new RecurrenceId("test-key"), JobStatus.Scheduled, null, DateTimeOffset.UtcNow, _nextOccurrence, 0);
+        var existing = new Recurrence(new RecurrenceId("test-key"), 1, expression, existingData, existingOptions, waiting);
 
         _store.FindRecurrenceAsync(Arg.Any<RecurrenceId>(), Arg.Any<CancellationToken>())
             .Returns(existing);
@@ -111,6 +112,40 @@ public class RecurringJobBuilderTests
         await builder.SetRecurrenceAsync("test-key", expression, CancellationToken.None);
 
         await _store.DidNotReceive().UpdateRecurrenceWithoutTransactionAsync(Arg.Any<Recurrence>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SetRecurrenceAsync_UnchangedButItsLastJobCompleted_CreatesTheNextJob()
+    {
+        const string expression = "0 * * * *";
+        var builder = CreateBuilder(new { });
+        var data = _options.JobDataSerializer.Serialize<object>(new { });
+        var defaults = new JobOptionsBuilder(_options.SchedulerOptions);
+        var options = new JobOptions(defaults.Priority, defaults.RetryDelaysInSeconds.ToArray(), defaults.Timeout);
+        var done = new Job(new JobId("1"), 2, data, options, new RecurrenceId("test-key"), JobStatus.Succeeded, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 0);
+        _store.FindRecurrenceAsync(Arg.Any<RecurrenceId>(), Arg.Any<CancellationToken>())
+            .Returns(new Recurrence(new RecurrenceId("test-key"), 1, expression, data, options, done));
+
+        await builder.SetRecurrenceAsync("test-key", expression, CancellationToken.None);
+
+        await _store.Received(1).CreateWithoutTransactionAsync(Arg.Is<Job>(j => j.ScheduledAt == _nextOccurrence), Arg.Any<CancellationToken>());
+        await _store.Received(1).UpdateRecurrenceWithoutTransactionAsync(Arg.Is<Recurrence>(r => r.CurrentJob!.Status == JobStatus.Scheduled), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SetRecurrenceAsync_SameKeyInsertedMeanwhile_UpdatesTheStoredOne()
+    {
+        const string expression = "0 * * * *";
+        var builder = CreateBuilder(new { });
+        var stored = Recurrence.CreateNew(new RecurrenceId("test-key"), "5 * * * *", _options.JobDataSerializer.Serialize<object>(new { }), JobOptions.Default);
+        _store.FindRecurrenceAsync(Arg.Any<RecurrenceId>(), Arg.Any<CancellationToken>())
+            .Returns((Recurrence?)null, stored);
+        _store.CreateRecurrenceWithoutTransactionAsync(Arg.Any<Recurrence>(), Arg.Any<CancellationToken>())
+            .Returns<Recurrence>(_ => throw new InvalidOperationException("duplicate key"));
+
+        await builder.SetRecurrenceAsync("test-key", expression, CancellationToken.None);
+
+        await _store.Received(1).UpdateRecurrenceWithoutTransactionAsync(Arg.Is<Recurrence>(r => r.Rule == expression), Arg.Any<CancellationToken>());
     }
 
     [Fact]

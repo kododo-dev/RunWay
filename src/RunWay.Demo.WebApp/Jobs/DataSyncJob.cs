@@ -13,7 +13,7 @@ internal class DataSyncJobHandler : IJobHandler<DataSyncJob>
 {
     public async Task HandleAsync(DataSyncJob data, CancellationToken stoppingToken)
     {
-        Console.WriteLine($"[DataSyncJob] Syncing {data.RecordCount} records: {data.Source} → {data.Destination}");
+        Console.WriteLine($"[DataSyncJob] Syncing {data.RecordCount} records: from {data.Source} to {data.Destination}");
         for (int i = 1; i <= 6; i++)
         {
             await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);

@@ -9,7 +9,9 @@ internal sealed record JobListItem(
     int Priority,
     int RetriesCount,
     DateTime ScheduledAt,
-    DateTime ModifiedAt)
+    DateTime ModifiedAt,
+    bool Recurring = false,
+    string? Error = null)
 {
     public static JobListItem FromJob(Job job)
     {
@@ -20,6 +22,7 @@ internal sealed record JobListItem(
             job.Options.Priority,
             job.RetriesCount,
             job.ScheduledAt.UtcDateTime,
-            job.ModifiedAt.UtcDateTime);
+            job.ModifiedAt.UtcDateTime,
+            job.RecurrenceId != null);
     }
 }

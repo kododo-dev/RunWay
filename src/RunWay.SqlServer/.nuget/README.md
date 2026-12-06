@@ -1,6 +1,6 @@
 # Kododo.RunWay.SqlServer
 
-SQL Server storage provider for [Kododo.RunWay](https://www.nuget.org/packages/Kododo.RunWay). Without a storage provider, RunWay has no persistence — jobs and runner state are lost on restart.
+SQL Server storage provider for [Kododo.RunWay](https://www.nuget.org/packages/Kododo.RunWay). Without a storage provider, RunWay has nowhere to keep jobs and runner state.
 
 ## Install
 
@@ -11,16 +11,16 @@ dotnet add package Kododo.RunWay.SqlServer
 
 ## Setup
 
-Provide a `DbConnection` from your existing `DbContext` to share the same connection (required for outbox pattern support):
+Use your application's `DbContext`: RunWay shares its connection and, when it has one, its current transaction, so jobs scheduled with `AsTransactional(false)` commit or roll back with your data (the outbox pattern):
 
 ```csharp
 builder.Services.AddRunWay(x =>
 {
-    x.UseSqlServer(p => p.GetRequiredService<AppDbContext>().Database.GetDbConnection());
+    x.UseSqlServer<AppDbContext>();
 });
 ```
 
-Or provide a standalone connection without a shared `DbContext`:
+Or provide a connection of its own:
 
 ```csharp
 builder.Services.AddRunWay(x =>
@@ -37,7 +37,7 @@ Call `InitializeRunWayDatabaseAsync` on startup to apply migrations:
 await app.InitializeRunWayDatabaseAsync();
 ```
 
-This runs EF Core migrations automatically. Safe to call on every startup.
+It applies the pending EF Core migrations and is safe to call on every startup.
 
 ## Requirements
 

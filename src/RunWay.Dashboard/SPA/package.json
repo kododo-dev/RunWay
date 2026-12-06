@@ -12,16 +12,12 @@
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
-    "@kododo-dev/way-shell": "^3.0.0",
+    "@kododo-dev/way-shell": "4.0.0-preview.1",
     "@mui/icons-material": "^9.6.0",
-    "@mui/lab": "^9.0.0-beta.11",
     "@mui/material": "^9.6.0",
-    "@mui/x-data-grid": "^9.18.0",
-    "dayjs": "^1.11.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
-    "recharts": "^3.11.2"
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

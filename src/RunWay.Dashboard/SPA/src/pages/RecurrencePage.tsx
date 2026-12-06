@@ -1,163 +1,130 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { useApi } from '../api/api';
-import type { Recurrence, JobListItem } from '../api/api.model';
 import Box from '@mui/material/Box';
+import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import CircularProgress from '@mui/material/CircularProgress';
-import Alert from '@mui/material/Alert';
-import Divider from '@mui/material/Divider';
 import { useTheme } from '@mui/material/styles';
-import PageHeader from '../components/layout/PageHeader';
-import JobsTable from '../components/jobs/JobsTable';
+import EventIcon from '@mui/icons-material/EventOutlined';
+import { Fact, LoadingRows, Section, codeSx } from '@kododo-dev/way-shell';
+import { useApi } from '../api/api';
+import type { JobListItem, Recurrence } from '../api/api.model';
+import Page from '../components/layout/Page';
+import { LoadFailed, LoadingCards, Nothing, Pager, Payload, RecurrenceIcon, twoColumnsSx } from '../components/layout/parts';
+import { StateTag, WayLink, cardSx, mutedSx, useStateColors } from '../components/layout/states';
+import DayPlan from '../components/recurrences/DayPlan';
+import { cronInWords } from '../utils/cron';
+import { jobState, stateColors, stateIcons } from '../utils/jobStates';
+import { localDate, stateName } from '../utils/jobUtils';
+import { shortDate, timeUntil, useNow } from '../utils/time';
+import { usePage } from '../utils/usePage';
 import { useI18n } from '../i18n/i18n';
 
-const MONO = { fontFamily: "'IBM Plex Mono', monospace" };
+const REFRESH_INTERVAL = 30000;
 
-const RecurrencePage = () => {
-    const { id } = useParams<{ id: string }>();
-    const api = useApi();
-    const theme = useTheme();
-    const { t } = useI18n();
-    const isDark = theme.palette.mode === 'dark';
+export default function RecurrencePage() {
+  const { id = '' } = useParams<{ id: string }>();
+  return <RecurrenceView key={id} id={id} />;
+}
 
-    const [recurrence, setRecurrence] = useState<Recurrence | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+function RecurrenceView({ id }: { id: string }) {
+  const api = useApi();
+  const { t, lang } = useI18n();
+  const now = useNow();
+  const { mark } = useStateColors('pending');
+  const [recurrence, setRecurrence] = useState<Recurrence | null>(null);
+  const [failed, setFailed] = useState(false);
+  const jobs = usePage(useCallback((page: number) => api.fetchRecurrenceJobs(id, page), [api, id]));
 
-    const [jobRows, setJobRows] = useState<JobListItem[]>([]);
-    const [jobRowCount, setJobRowCount] = useState<number>(0);
-    const [jobPaginationModel, setJobPaginationModel] = useState({ page: 0, pageSize: 10 });
-    const [jobsLoading, setJobsLoading] = useState(false);
+  const load = useCallback(() =>
+    api.fetchRecurrence(id).then(data => { setRecurrence(data); setFailed(false); }, () => setFailed(true)), [api, id]);
+  useEffect(() => {
+    load();
+    const interval = setInterval(load, REFRESH_INTERVAL);
+    return () => clearInterval(interval);
+  }, [load]);
 
-    const borderColor = isDark ? '#2e2e2e' : '#e0e0e0';
-    const cardBg      = isDark ? '#222'    : '#fff';
-    const sectionBg   = isDark ? '#1e1e1e' : '#fafafa';
-
-    const fetchAndSetRecurrence = useCallback(() => {
-        if (!id) return;
-        api.fetchRecurrence(id)
-            .then(data => { setRecurrence(data); setError(null); })
-            .catch(() => setError(t.recurrenceFetchError))
-            .finally(() => setLoading(false));
-    }, [api, id, t]);
-
-    const fetchJobs = useCallback((page: number) => {
-        if (!id) return;
-        setJobsLoading(true);
-        api.fetchRecurrenceJobs(id, page).then(data => {
-            setJobRows(data.items || []);
-            setJobRowCount(data.totalItems || 0);
-            setJobPaginationModel(prev => ({ ...prev, pageSize: data.pageSize }));
-            setJobsLoading(false);
-        });
-    }, [api, id]);
-
-    useEffect(() => {
-        setLoading(true);
-        fetchAndSetRecurrence();
-    }, [fetchAndSetRecurrence]);
-
-    useEffect(() => {
-        fetchJobs(jobPaginationModel.page + 1);
-    }, [fetchJobs, jobPaginationModel.page]);
-
-    const handleRefresh = () => {
-        fetchAndSetRecurrence();
-        fetchJobs(jobPaginationModel.page + 1);
-    };
-
-    const renderContent = () => {
-        if (loading) return (
-            <Box sx={{ display: 'flex', justifyContent: 'center', pt: 6 }}>
-                <CircularProgress size={24} />
+  const words = recurrence && cronInWords(recurrence.rule, lang);
+  const next = recurrence?.nextRuns[0];
+  return (
+    <Page title={id} subtitle={t.recurrences} onRefresh={() => { load(); jobs.refresh(); }}>
+      {failed && <LoadFailed text={t.recurrenceFetchError} onRetry={load} />}
+      {!recurrence && !failed && <LoadingCards />}
+      {recurrence && (
+        <>
+          <Box sx={{ ...cardSx, p: 2.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <RecurrenceIcon size={44} />
+              <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontSize: '1.125rem', fontWeight: 600 }}>{words ?? recurrence.rule}</Typography>
+                {next && <Box sx={{ ...mutedSx, fontSize: '0.875rem' }}>{t.nextRun} {shortDate(next, now, lang)}, {timeUntil(next, now, t)}</Box>}
+              </Box>
             </Box>
-        );
-        if (error) return <Alert severity="error" sx={{ m: 3, ...MONO, fontSize: '0.78rem' }}>{error}</Alert>;
-        if (!recurrence) return <Alert severity="warning" sx={{ m: 3, ...MONO, fontSize: '0.78rem' }}>{t.recurrenceNotFound}</Alert>;
+            <DayPlan runs={recurrence.dayRuns} />
+          </Box>
+          <Box sx={twoColumnsSx}>
+            <Section title={t.recentRuns} flush>
+              {jobs.failed && <Box sx={{ p: 2 }}><LoadFailed text={t.listFetchError} onRetry={jobs.refresh} /></Box>}
+              {!jobs.items ? !jobs.failed && <LoadingRows rows={3} /> : jobs.items.length === 0 ? <Nothing>{t.noJobs}</Nothing> : (
+                <>
+                  <RunCells jobs={[...jobs.items].reverse()} />
+                  {jobs.items.map(j => (
+                    <WayLink key={j.id} path={`jobs/${j.id}`} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, px: 2.5, py: 1.25, borderTop: 1, borderColor: 'divider', fontSize: '0.875rem', '&:hover': { bgcolor: 'action.hover' } }}>
+                      <Box sx={{ minWidth: 130 }}><StateTag state={jobState(j)} /></Box>
+                      <Box component="span" sx={{ flex: 1, fontVariantNumeric: 'tabular-nums' }}>{localDate(j.scheduledAt, lang)}</Box>
+                      <Box component="span" sx={mutedSx}>#{j.id}</Box>
+                    </WayLink>
+                  ))}
+                </>
+              )}
+              <Pager total={jobs.total} page={jobs.page} pageSize={jobs.pageSize} onPage={jobs.setPage} />
+            </Section>
+            <Stack spacing={2} sx={{ minWidth: 0 }}>
+              {recurrence.nextRuns.length > 0 && (
+                <Section title={t.nextRuns}>
+                  {recurrence.nextRuns.map(r => (
+                    <Box key={r} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 0.75, fontSize: '0.875rem', fontVariantNumeric: 'tabular-nums' }}>
+                      <EventIcon aria-hidden sx={{ fontSize: 18, color: mark }} />
+                      <Box component="span" sx={{ flex: 1, fontWeight: 600 }}>{shortDate(r, now, lang)}</Box>
+                      <Box component="span" sx={mutedSx}>{timeUntil(r, now, t)}</Box>
+                    </Box>
+                  ))}
+                </Section>
+              )}
+              <Section title={t.details}>
+                <Box component="dl" sx={{ m: 0, display: 'grid', gap: 2 }}>
+                  <Fact name={t.schedule}><Box component="span" sx={codeSx}>{recurrence.rule}</Box></Fact>
+                  <Fact name={t.columnType}><Box component="span" sx={codeSx}>{recurrence.type.fullName}</Box></Fact>
+                </Box>
+              </Section>
+              <Payload data={recurrence.data} />
+            </Stack>
+          </Box>
+        </>
+      )}
+    </Page>
+  );
+}
 
-        let parsedData: unknown;
-        try { parsedData = recurrence.data ? JSON.parse(recurrence.data) : null; }
-        catch { parsedData = recurrence.data; }
-
+function RunCells({ jobs }: { jobs: JobListItem[] }) {
+  const { t, lang } = useI18n();
+  const mode = useTheme().palette.mode;
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, p: 2.5 }}>
+      {jobs.map(j => {
+        const state = jobState(j);
+        const { soft, text } = stateColors(mode, state);
+        const Icon = stateIcons[state];
         return (
-            <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <Box sx={{
-                    background: cardBg,
-                    border: `1px solid ${borderColor}`,
-                    borderRadius: '6px',
-                    p: 2.5,
-                }}>
-                    <Box sx={{ mb: 1 }}>
-                        <Typography sx={{ ...MONO, fontSize: '1rem', fontWeight: 700, color: theme.palette.text.primary }}>
-                            {recurrence.id}
-                        </Typography>
-                        <Typography sx={{ ...MONO, fontSize: '0.72rem', color: theme.palette.text.secondary, mt: 0.5 }}>
-                            {recurrence.type.fullName}
-                        </Typography>
-                    </Box>
-                    <Divider sx={{ borderColor, my: 1.5 }} />
-                    <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
-                        <Box>
-                            <Typography sx={{ ...MONO, fontSize: '0.62rem', color: theme.palette.text.secondary, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t.cron}</Typography>
-                            <Typography sx={{ ...MONO, fontSize: '0.85rem', color: theme.palette.text.primary }}>{recurrence.rule}</Typography>
-                        </Box>
-                    </Box>
-                </Box>
-
-                <Box>
-                    <Typography sx={{ ...MONO, fontSize: '0.72rem', color: theme.palette.text.secondary, textTransform: 'uppercase', letterSpacing: '0.08em', mb: 1 }}>
-                        {t.payload}
-                    </Typography>
-                    <Box sx={{
-                        background: sectionBg,
-                        border: `1px solid ${borderColor}`,
-                        borderRadius: '6px',
-                        p: 2,
-                    }}>
-                        <Box
-                            component="pre"
-                            sx={{
-                                m: 0,
-                                fontSize: '0.8rem',
-                                fontFamily: "'IBM Plex Mono', 'Consolas', monospace",
-                                whiteSpace: 'pre-wrap',
-                                wordBreak: 'break-word',
-                            }}
-                        >
-                            {JSON.stringify(parsedData ?? {}, null, 2)}
-                        </Box>
-                    </Box>
-                </Box>
-
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minHeight: 400 }}>
-                    <Typography sx={{ ...MONO, fontSize: '0.72rem', color: theme.palette.text.secondary, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                        {t.jobs}
-                    </Typography>
-                    <Box sx={{ flex: 1, minHeight: 400 }}>
-                        <JobsTable
-                            rows={jobRows}
-                            rowCount={jobRowCount}
-                            loading={jobsLoading}
-                            paginationModel={jobPaginationModel}
-                            setPaginationModel={setJobPaginationModel}
-                            category="Retrying"
-                            hideType
-                        />
-                    </Box>
-                </Box>
-            </Box>
+          <WayLink
+            key={j.id}
+            path={`jobs/${j.id}`}
+            label={`${localDate(j.scheduledAt, lang)}, ${stateName(state, t)}`}
+            sx={{ width: 44, height: 44, borderRadius: '8px', bgcolor: soft, color: text, display: 'flex', alignItems: 'center', justifyContent: 'center', '&:hover': { outline: '1px solid', outlineColor: text } }}
+          >
+            <Icon aria-hidden sx={{ fontSize: 20 }} />
+          </WayLink>
         );
-    };
-
-    return (
-        <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-            <PageHeader title={t.recurrence(id ?? '')} onRefresh={handleRefresh} />
-            <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-                {renderContent()}
-            </Box>
-        </Box>
-    );
-};
-
-export default RecurrencePage;
+      })}
+    </Box>
+  );
+}

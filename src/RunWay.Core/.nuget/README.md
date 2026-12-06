@@ -1,15 +1,15 @@
 # Kododo.RunWay.Core
 
-Core abstractions and models for [Kododo.RunWay](https://www.nuget.org/packages/Kododo.RunWay) — the background job queue for .NET.
+Core abstractions and models for [Kododo.RunWay](https://www.nuget.org/packages/Kododo.RunWay), the background job queue for .NET.
 
 ## When to reference this package
 
-You need this package **only if you are building an extension for RunWay**, such as:
+You need this package only if you are building an extension for RunWay, such as:
 
 - a custom storage backend (`IStore`)
 - a custom job handler
 
-Application developers should install `Kododo.RunWay` instead — it already pulls in this package transitively.
+Application developers should install `Kododo.RunWay` instead; it already pulls in this package transitively.
 
 ## Install
 
@@ -52,10 +52,11 @@ public interface IStore : IJobStore, INoTransactionalJobStore, IRunnerStore, IRe
 
 | Package | Purpose |
 |---|---|
-| [Kododo.RunWay](https://www.nuget.org/packages/Kododo.RunWay) | Main package — DI registration, `AddRunWay` |
+| [Kododo.RunWay](https://www.nuget.org/packages/Kododo.RunWay) | Main package: DI registration, `AddRunWay` |
 | [Kododo.RunWay.Runner](https://www.nuget.org/packages/Kododo.RunWay.Runner) | Background worker |
 | [Kododo.RunWay.Dashboard](https://www.nuget.org/packages/Kododo.RunWay.Dashboard) | Embedded web dashboard |
 | [Kododo.RunWay.PostgreSQL](https://www.nuget.org/packages/Kododo.RunWay.PostgreSQL) | PostgreSQL storage provider |
+| [Kododo.RunWay.SqlServer](https://www.nuget.org/packages/Kododo.RunWay.SqlServer) | SQL Server storage provider |
 
 ## Links
 

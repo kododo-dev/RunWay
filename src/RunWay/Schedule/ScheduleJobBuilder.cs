@@ -9,6 +9,7 @@ public interface IScheduleJobBuilder<T> : IJobBuilder<T>
     new IScheduleJobBuilder<T> AsTransactional(bool transactional);
     new IScheduleJobBuilder<T> WithPriority(int priority);
     new IScheduleJobBuilder<T> WithRetryDelaysInSeconds(params int[] retryDelaysInSeconds);
+    /// <inheritdoc cref="IJobBuilder{T}.WithTimeout"/>
     new IScheduleJobBuilder<T> WithTimeout(TimeSpan timeout);
 
     Task<JobId> ScheduleAsync(DateTimeOffset scheduledAt, CancellationToken stoppingToken);

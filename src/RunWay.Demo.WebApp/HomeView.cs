@@ -39,7 +39,7 @@ static class HomeView
         <body>
           <div class="hero">
             <h1>RunWay Demo</h1>
-            <p>This app demonstrates RunWay — a background job runner for ASP.NET Core.
+            <p>This app demonstrates RunWay, a background job runner for ASP.NET Core.
                Trigger test jobs below and watch them execute in the dashboard.</p>
             <a class="btn" href="{{basePath}}scheduler">
               <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -81,7 +81,7 @@ static class HomeView
                   <div class="card-title">Report Generation</div>
                 </div>
               </div>
-              <div class="card-desc">Simulates generating a multi-page report from a database — reads, aggregates and formats rows in batches.</div>
+              <div class="card-desc">Simulates generating a multi-page report from a database: reads, aggregates and formats rows in batches.</div>
               <div class="card-footer">
                 <span class="badge" style="background:#f0fdf4;color:#16a34a">~15 seconds</span>
                 <button class="run-btn" style="background:#16a34a;color:#fff" onclick="trigger('{{basePath}}jobs/report', this)">Run</button>
@@ -97,7 +97,7 @@ static class HomeView
                   <div class="card-title">Data Sync</div>
                 </div>
               </div>
-              <div class="card-desc">Simulates synchronising records between two systems in multiple batches — typical for ETL or cross-service replication.</div>
+              <div class="card-desc">Simulates synchronising records between two systems in multiple batches, typical for ETL or cross-service replication.</div>
               <div class="card-footer">
                 <span class="badge" style="background:#fffbeb;color:#d97706">~30 seconds</span>
                 <button class="run-btn" style="background:#d97706;color:#fff" onclick="trigger('{{basePath}}jobs/sync', this)">Run</button>
@@ -113,7 +113,7 @@ static class HomeView
                   <div class="card-title">Large Export</div>
                 </div>
               </div>
-              <div class="card-desc">Simulates exporting a large dataset to CSV/XLSX — streams records in chunks to avoid memory pressure.</div>
+              <div class="card-desc">Simulates exporting a large dataset to CSV/XLSX. Streams records in chunks to avoid memory pressure.</div>
               <div class="card-footer">
                 <span class="badge" style="background:#faf5ff;color:#7c3aed">~60 seconds</span>
                 <button class="run-btn" style="background:#7c3aed;color:#fff" onclick="trigger('{{basePath}}jobs/export', this)">Run</button>
@@ -147,7 +147,7 @@ static class HomeView
               fetch(url, { method: 'POST' })
                 .then(r => r.ok ? r.text() : Promise.reject(r.status))
                 .then(() => showToast('Job queued ✔'))
-                .catch(() => showToast('Error — check the console'))
+                .catch(() => showToast('Error, check the console'))
                 .finally(() => { setTimeout(() => btn.disabled = false, 1000); });
             }
 
