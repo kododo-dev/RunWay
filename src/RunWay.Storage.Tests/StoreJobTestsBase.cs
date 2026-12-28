@@ -228,6 +228,16 @@ public abstract class StoreJobTestsBase<TFixture> : StoreTestBase<TFixture>
     }
 
     [Fact]
+    public async Task GetManyAsync_HugePageReturnsEmptyWithTotal()
+    {
+        await Store.CreateAsync(NewJob(), CancellationToken.None);
+        var result = await Store.GetManyAsync(
+            new JobsQuery { Pagination = new Pagination(1073741825, 4) }, CancellationToken.None);
+        Assert.Empty(result.Items);
+        Assert.Equal(1, result.TotalItems);
+    }
+
+    [Fact]
     public async Task GetManyAsync_SecondPage_ReturnsRemainingItems()
     {
         for (var i = 0; i < 5; i++)

@@ -44,7 +44,9 @@ internal sealed class GetJobsRequestHandler(IJobStore store) : IRequestHandler<G
         var dueCount = await store.GetCountAsync(due, cancellationToken);
         var laterCount = await store.GetCountAsync(later, cancellationToken);
 
-        var start = (Math.Max(page, 1) - 1) * PageSize;
+        var offset = new Pagination(Math.Max(page, 1), PageSize).Offset;
+        if (offset >= (long)dueCount + laterCount) return ([], dueCount + laterCount);
+        var start = (int)offset;
         var jobs = new List<Job>();
         if (start < dueCount)
         {

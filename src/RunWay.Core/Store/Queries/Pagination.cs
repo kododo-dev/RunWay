@@ -4,6 +4,7 @@ public sealed record Pagination
 {
     public int Page { get; }
     public int PageSize { get; }
+    public long Offset => (long)(Page - 1) * PageSize;
 
     public Pagination(int page, int pageSize = 20)
     {

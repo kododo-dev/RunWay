@@ -6,6 +6,10 @@ namespace Kododo.RunWay.Tests.Unit;
 public class PaginationTests
 {
     [Fact]
+    public void LargePageDoesNotWrapBackToFirstPage() =>
+        Assert.Equal(4294967300L, new Pagination(214748366, 20).Offset);
+
+    [Fact]
     public void Pagination_WhenPageIsZero_Throws()
     {
         var act = () => new Pagination(0);

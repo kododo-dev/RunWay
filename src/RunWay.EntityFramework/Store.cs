@@ -292,11 +292,13 @@ internal sealed class Store(JobsDbContext db) : IStore
         
         var count = await result.CountAsync(stoppingToken);
 
+        if (query.Pagination.Offset >= count) return new PagedResult<Job>([], count);
+
         // Always ordered: pages of an unordered query can repeat or skip jobs.
         result = ApplySorting(result, query.Sorting ?? []);
 
         result = result
-            .Skip((query.Pagination.Page - 1) * query.Pagination.PageSize)
+            .Skip((int)query.Pagination.Offset)
             .Take(query.Pagination.PageSize);
 
         var pageItems = await result.Select(x => ToJob(x)).ToArrayAsync(stoppingToken);
@@ -521,8 +523,9 @@ internal sealed class Store(JobsDbContext db) : IStore
             .Select(r => ToRecurrence(r));
 
         var count = await query.CountAsync(stoppingToken);
+        if (pagination.Offset >= count) return new PagedResult<Recurrence>([], count);
         var items = await query
-            .Skip((pagination.Page - 1) * pagination.PageSize)
+            .Skip((int)pagination.Offset)
             .Take(pagination.PageSize)
             .ToArrayAsync(stoppingToken);
 

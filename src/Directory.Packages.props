@@ -6,8 +6,8 @@
 
   <!-- The test host follows the runtime the tests run on. -->
   <PropertyGroup>
-    <AspNetCoreTestVersion>10.0.15</AspNetCoreTestVersion>
-    <AspNetCoreTestVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.0</AspNetCoreTestVersion>
+    <AspNetCoreTestVersion>10.0.16</AspNetCoreTestVersion>
+    <AspNetCoreTestVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</AspNetCoreTestVersion>
   </PropertyGroup>
 
   <!--
@@ -15,10 +15,10 @@
     against 11.
   -->
   <PropertyGroup>
-    <EfCoreVersion>10.0.15</EfCoreVersion>
+    <EfCoreVersion>10.0.16</EfCoreVersion>
     <NpgsqlEfCoreVersion>10.0.4</NpgsqlEfCoreVersion>
     <NpgsqlVersion>10.0.4</NpgsqlVersion>
-    <EfCoreVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.0</EfCoreVersion>
+    <EfCoreVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</EfCoreVersion>
     <NpgsqlEfCoreVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.0</NpgsqlEfCoreVersion>
     <NpgsqlVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.0</NpgsqlVersion>
   </PropertyGroup>
@@ -28,8 +28,8 @@
     with known vulnerabilities, so RunWay.SqlServer references the patched ones directly.
   -->
   <PropertyGroup>
-    <PkcsVersion>10.0.15</PkcsVersion>
-    <PkcsVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.0</PkcsVersion>
+    <PkcsVersion>10.0.16</PkcsVersion>
+    <PkcsVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</PkcsVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -41,11 +41,11 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(EfCoreVersion)" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(PkcsVersion)" />
 
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.FileProviders.Embedded" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.FileProviders.Embedded" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.16" />
 
     <PackageVersion Include="NCrontab" Version="3.4.0" />
     <PackageVersion Include="Kododo.Reiho.AspNetCore" Version="4.0.0-preview.1" />
@@ -54,11 +54,11 @@
 
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="$(AspNetCoreTestVersion)" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
-    <PackageVersion Include="xunit.v3" Version="3.2.2" />
-    <PackageVersion Include="xunit.v3.assert" Version="3.2.2" />
-    <PackageVersion Include="xunit.v3.extensibility.core" Version="3.2.2" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <PackageVersion Include="xunit.v3.assert" Version="4.0.4" />
+    <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.4" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />
