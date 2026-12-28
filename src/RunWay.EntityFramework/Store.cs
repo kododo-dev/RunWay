@@ -86,9 +86,10 @@ internal sealed class Store(JobsDbContext db) : IStore
         // runner is expired instead, so that maintenance fails such jobs and then removes it.
         if (await db.Jobs.AnyAsync(j => j.RunnerId == id, stoppingToken))
         {
+            // Explicit revocation must survive rounding or a backwards step of the database clock.
             await db.Runners
                 .Where(x => x.Id == id)
-                .ExecuteUpdateAsync(x => x.SetProperty(w => w.ExpiresAt, w => DateTime.UtcNow), stoppingToken);
+                .ExecuteUpdateAsync(x => x.SetProperty(w => w.ExpiresAt, DateTime.UnixEpoch), stoppingToken);
         }
         else
         {
@@ -143,7 +144,6 @@ internal sealed class Store(JobsDbContext db) : IStore
 
     public async Task<IReadOnlyCollection<Runner>> GetAllRunnersAsync(CancellationToken stoppingToken)
     {
-        // The database clock can still equal the expiry set by RemoveRunnerAsync.
         var runners = await db.Runners
             .AsNoTracking()
             .Select(x => new { x.Id, x.Name, x.LastSeenAt, x.ExpiresAt, Expired = x.ExpiresAt <= DateTime.UtcNow })

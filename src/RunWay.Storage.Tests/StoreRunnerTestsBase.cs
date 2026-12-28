@@ -213,6 +213,7 @@ public abstract class StoreRunnerTestsBase<TFixture> : StoreTestBase<TFixture>
         await Store.RemoveRunnerAsync(runnerId, CancellationToken.None);
 
         var runner = Assert.Single(await Store.GetAllRunnersAsync(CancellationToken.None), r => r.Id == runnerId);
+        Assert.Equal(DateTimeOffset.UnixEpoch, runner.ExpiresAt);
         Assert.Equal(RunnerStatus.Offline, runner.Status);
         Assert.False(await Store.KeepAliveAsync(runnerId, TimeSpan.FromMinutes(1), CancellationToken.None));
     }
