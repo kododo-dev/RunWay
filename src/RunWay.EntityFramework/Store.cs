@@ -104,7 +104,7 @@ internal sealed class Store(JobsDbContext db) : IStore
         if (!long.TryParse(runnerId.Value, out var id)) return false;
         await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
         var deleted = await db.Runners
-            .Where(x => x.Id == id && x.ExpiresAt < DateTime.UtcNow && !db.Jobs.Any(j => j.RunnerId == x.Id))
+            .Where(x => x.Id == id && x.ExpiresAt <= DateTime.UtcNow && !db.Jobs.Any(j => j.RunnerId == x.Id))
             .ExecuteDeleteAsync(stoppingToken);
         var removed = deleted >= 0
             ? deleted > 0
@@ -143,9 +143,10 @@ internal sealed class Store(JobsDbContext db) : IStore
 
     public async Task<IReadOnlyCollection<Runner>> GetAllRunnersAsync(CancellationToken stoppingToken)
     {
+        // The database clock can still equal the expiry set by RemoveRunnerAsync.
         var runners = await db.Runners
             .AsNoTracking()
-            .Select(x => new { x.Id, x.Name, x.LastSeenAt, x.ExpiresAt, Expired = x.ExpiresAt < DateTime.UtcNow })
+            .Select(x => new { x.Id, x.Name, x.LastSeenAt, x.ExpiresAt, Expired = x.ExpiresAt <= DateTime.UtcNow })
             .ToArrayAsync(stoppingToken);
 
         return runners.Select(w => new Runner(
